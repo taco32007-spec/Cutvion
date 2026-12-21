@@ -1,4 +1,9 @@
+from typing import Literal
+from datetime import datetime
 import json
+import tempfile
+import os
+from starlette.background import BackgroundTask
 import shutil
 import sqlite3
 import uuid
@@ -15,10 +20,11 @@ from fastapi import Depends
 import backgrounds
 import zipfile
 import sources
+import delivery
 
 app = FastAPI(docs_url=None, redoc_url=None)
 pool = ThreadPoolExecutor(max_workers=1)
-root = Path.home()/'.cutvion'
+root = Path(os.environ.get('CUTVION_HOME',Path.home()/'.cutvion'))
 root.mkdir(mode=0o700, exist_ok=True)
 db = root/'jobs.sqlite'
 
@@ -28,6 +34,8 @@ def sql(query, params=()):
         return conn.execute(query, params).fetchall()
 
 
+stopping=set()
+sql('CREATE TABLE IF NOT EXISTS drafts (job TEXT, part INTEGER, data TEXT, PRIMARY KEY(job,part))')
 sql('CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, data TEXT)')
 for key, data in sql('SELECT id,data FROM jobs'):
     old = json.loads(data)
@@ -54,11 +62,17 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
     opt=options or Options()
     path = root/job['id']
 
+    class Cancelled(Exception):
+        pass
+
     def save(stage, progress):
+        if job['id'] in stopping and stage not in ('error','done'):
+            raise Cancelled
         job.update(stage=stage, progress=progress)
         sql('INSERT OR REPLACE INTO jobs VALUES (?,?)', (job['id'],json.dumps(job)))
 
     try:
+        save('queue',1)
         if url:
             save('importing', 3)
             try:
@@ -84,7 +98,7 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
                 return save('error',0)
             except Exception:
                 job['warning'] = 'model'
-        if (russian or (style and captions)) and not words:
+        if russian and not words:
             job['reason']=job.get('warning','silent')
             return save('error',0)
         if captions and not words and not job.get('warning'):
@@ -112,18 +126,25 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
             if shutil.disk_usage(root).free<600*1024**2:
                 job['reason']='space'
                 return save('error',0)
+            job['current']=i+1
             save('render', 50+int(i*48/len(windows)))
             source,seek,length,cues=studio.compose(path,i,t,end-t,words,opt.hook,opt.trim,audio)
+            if style=='custom' and i:
+                playlist=backgrounds.prepare(path,style,end-t+(3 if opt.hook else 0),interval,i)
             engine.render(path,f'clean-{i}.mp4',seek,length,[],bool(style),playlist,source,opt.top)
             active=cues if captions else []
             studio.burn(path,i,active,*job['theme'])
             job['clips'].append(dict(start=round(offset+t,2),duration=round(length,2),sub=bool(active),
                                     end=round(offset+end,2),cues=active,post=studio.copy_for([w for w in words if t<=w[0]<end],i+1)))
         save('done', 100)
+    except Cancelled:
+        job['reason']='cancelled'
+        save('error',0)
     except Exception as exc:
         print(type(exc).__name__, getattr(exc,'stderr',b'')[:500], flush=True)
         save('error', 0)
     finally:
+        stopping.discard(job['id'])
         for panel in path.glob('panel-*'):
             panel.unlink(missing_ok=True)
         for tmp in ('source','bottom','audio.mkv','captions.srt','edited.mp4'):
@@ -132,12 +153,23 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
 
 @app.get('/')
 def home():
-    return FileResponse('index.html')
+    return FileResponse('index.html',headers={'Cache-Control':'no-store'})
+
+
+@app.get('/desk.js')
+def desk():
+    return FileResponse('desk.js',media_type='text/javascript',headers={'Cache-Control':'no-store'})
+
+
+@app.get('/health')
+def health():
+    return {'transfers':delivery.enabled(),'version':'1.0','freeMB':shutil.disk_usage(root).free//1024**2,
+            'media':all(shutil.which(x) is not None for x in ('ffmpeg','ffprobe'))}
 
 
 @app.post('/jobs')
 async def upload(request: Request, options:Options=Depends(), duration: int=30, count: int=3,
-                 start: float | None=None, captions: bool=False):
+                 start: float | None=None, captions: bool=False, russian:bool=False):
     if request.headers.get('x-cutvion') != '1' or not 1<=count<=5 or not 15<=duration<=90:
         raise HTTPException(400)
     if shutil.disk_usage(root).free < 2*1024**3:
@@ -156,13 +188,13 @@ async def upload(request: Request, options:Options=Depends(), duration: int=30, 
     except Exception:
         shutil.rmtree(path)
         raise
-    pool.submit(process, job, start, duration, count, captions,options=options)
+    pool.submit(process, job, start, duration, count, captions,russian=russian,options=options)
     return {'id':key}
 
 
 @app.post('/import')
 def import_video(request:Request, options:Options=Depends(), duration:int=30, count:int=3, captions:bool=False,
-                 offset:int=0, span:int=180, manual:bool=False, url:str=Body(embed=True,max_length=2048)):
+                 offset:int=0, span:int=180, manual:bool=False, russian:bool=False, url:str=Body(embed=True,max_length=2048)):
     if request.headers.get('x-cutvion')!='1':
         raise HTTPException(403)
     if not (15<=duration<=90 and 1<=count<=5 and 0<=offset<=604800 and span in (90,180,300)):
@@ -178,7 +210,7 @@ def import_video(request:Request, options:Options=Depends(), duration:int=30, co
     job=dict(id=key,stage='queue',progress=1,clips=[],provider=provider)
     sql('INSERT INTO jobs VALUES (?,?)',(key,json.dumps(job)))
     pool.submit(process,job,0 if manual else None,duration,count,captions,
-                clean,offset,duration if manual else span,options=options)
+                clean,offset,duration if manual else span,russian=russian,options=options)
     return {'id':key}
 
 
@@ -250,6 +282,7 @@ def remove(key:uuid.UUID,request:Request):
     rows=sql('SELECT data FROM jobs WHERE id=?',(key.hex,))
     if not rows or json.loads(rows[0][0])['stage'] not in ('error','done'):
         raise HTTPException(409)
+    sql('DELETE FROM drafts WHERE job=?',(key.hex,))
     sql('DELETE FROM jobs WHERE id=?',(key.hex,))
     shutil.rmtree(root/key.hex, ignore_errors=True)
     return True
@@ -274,17 +307,16 @@ def edit(key:uuid.UUID,i:int,request:Request,lines:list[Line],options:Options=De
     if request.headers.get('x-cutvion')!='1':
         raise HTTPException(403)
     path=root/key.hex
-    if not (path/f'clean-{i}.mp4').is_file() or len(lines)>250:
+    job=read_job(key)
+    if not 0<=i<len(job['clips']) or not (path/f'clean-{i}.mp4').is_file() or len(lines)>250:
         raise HTTPException(400)
     cues=[]
     for line in lines:
         if not line.text.strip():
             continue
-        if line.end<=line.start or (cues and line.start<cues[-1][1]):
+        if line.end>job["clips"][i]["duration"]+.15 or line.end<=line.start or (cues and line.start<cues[-1][1]):
             raise HTTPException(422)
         cues.append((line.start,line.end,' '.join(line.text.split())))
-    import tempfile,os
-    from starlette.background import BackgroundTask
     tmp=tempfile.TemporaryDirectory(dir=path)
     try:
         name=f'clean-{i}.mp4'
@@ -295,3 +327,112 @@ def edit(key:uuid.UUID,i:int,request:Request,lines:list[Line],options:Options=De
     except Exception:
         tmp.cleanup()
         raise
+
+
+def read_job(key):
+    rows=sql('SELECT data FROM jobs WHERE id=?',(key.hex,))
+    if not rows:
+        raise HTTPException(404)
+    return json.loads(rows[0][0])
+
+
+@app.post('/cancel/{key}')
+def cancel(key:uuid.UUID,request:Request):
+    if request.headers.get('x-cutvion')!='1':
+        raise HTTPException(403)
+    if read_job(key)['stage'] in ('done','error'):
+        raise HTTPException(409)
+    stopping.add(key.hex)
+    return True
+
+
+
+
+class Draft(BaseModel):
+    post:str=Field(max_length=2200)
+    state:Literal['draft','ready','published']='draft'
+    platform:Literal['TikTok','Shorts','Reels','Telegram','VK']='Shorts'
+    planned:datetime|None=None
+    views:int|None=Field(default=None,ge=0,le=10**11)
+    retention:list[float]=Field(default_factory=list,max_length=100)
+    cues:list[Line]|None=Field(default=None,max_length=250)
+
+
+@app.get('/drafts')
+def drafts():
+    return {f'{key}/{part}':json.loads(data) for key,part,data in sql('SELECT job,part,data FROM drafts')}
+
+
+@app.put('/drafts/{key}/{i}')
+def save_draft(key:uuid.UUID,i:int,draft:Draft,request:Request):
+    if request.headers.get('x-cutvion')!='1':
+        raise HTTPException(403)
+    job=read_job(key)
+    if not 0<=i<len(job['clips']):
+        raise HTTPException(404)
+    if any(not 0<=p<=100 for p in draft.retention):
+        raise HTTPException(422)
+    previous=0
+    for cue in draft.cues or []:
+        if cue.start<previous or cue.end<=cue.start or cue.end>job['clips'][i]['duration']+.15:
+            raise HTTPException(422)
+        previous=cue.end
+    sql('INSERT OR REPLACE INTO drafts VALUES (?,?,?)',(key.hex,i,draft.model_dump_json()))
+    return draft
+
+
+def srt(cues):
+    return ''.join(f'{n}\n{engine.stamp(a)} --> {engine.stamp(b)}\n{s}\n\n'
+                   for n,(a,b,s) in enumerate(cues,1))
+
+
+@app.get('/pack/{key}')
+def pack(key:uuid.UUID):
+    job=read_job(key)
+    if job['stage'] not in ('done','error') or not job['clips']:
+        raise HTTPException(409)
+    folder=root/key.hex
+    paths=[folder/f'{i}.mp4' for i in range(len(job['clips']))]
+    if not all(p.is_file() for p in paths):
+        raise HTTPException(404)
+    if sum(p.stat().st_size for p in paths)+512*1024**2>shutil.disk_usage(root).free:
+        raise HTTPException(507)
+    notes={i:json.loads(d) for i,d in sql('SELECT part,data FROM drafts WHERE job=?',(key.hex,))}
+    tmp=tempfile.TemporaryDirectory(dir=root,prefix='pack-')
+    out=Path(tmp.name)/'Cutvion.zip'
+    try:
+        with zipfile.ZipFile(out,'w') as archive:
+            for i,c in enumerate(job['clips']):
+                name=f'Cutvion-{i+1:02}'
+                archive.write(paths[i],name+'.mp4')
+                draft=notes.get(i,{})
+                archive.writestr(name+'.txt',draft.get('post',c.get('post','')))
+                if c.get('cues'):
+                    archive.writestr(name+'.srt',srt(c['cues']))
+                if draft.get('cues'):
+                    archive.writestr(name+'-draft.srt',srt([(r['start'],r['end'],r['text']) for r in draft['cues']]))
+            archive.writestr('plan.json',json.dumps(notes,ensure_ascii=False,indent=2))
+        return FileResponse(out,media_type='application/zip',filename='Cutvion.zip',
+                            background=BackgroundTask(tmp.cleanup))
+    except Exception:
+        tmp.cleanup()
+        raise
+
+
+@app.post('/transfer/{key}/{i}/{kind}')
+def transfer_clip(key:uuid.UUID,i:int,kind:Literal['youtube','tiktok','telegram'],request:Request,
+                  post:str=Body(embed=True,max_length=2200)):
+    if request.headers.get('x-cutvion')!='1' or request.headers.get('x-confirm-send')!=kind:
+        raise HTTPException(403)
+    if kind not in delivery.enabled():
+        raise HTTPException(409)
+    job=read_job(key)
+    if job['stage'] not in ('done','error') or not 0<=i<len(job['clips']):
+        raise HTTPException(404)
+    try:
+        import httpx
+        with httpx.Client(timeout=120,follow_redirects=False,trust_env=False) as client:
+            delivery.transfer(client,kind,root/key.hex/f'{i}.mp4',post)
+    except Exception:
+        raise HTTPException(502,'Check transfer status before retrying') from None
+    return {'accepted':True}

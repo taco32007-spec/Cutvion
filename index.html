@@ -33,32 +33,54 @@ dialog::backdrop{background:#070611db}
 .cue input{min-width:0;padding:6px;font-size:16px}
 #templates button,#bank button,.clips button,dialog button{margin:4px 4px 4px 0;overflow-wrap:anywhere}
 #bank label{overflow-wrap:anywhere}
+#channels{background:#211c32;padding:14px;border:1px solid #554177;border-radius:16px;margin:12px 0}
+#channels p{font-size:14px;line-height:1.45;margin:6px 0}
+#channels a{display:inline-block;background:#393058;margin:4px 3px 4px 0;padding:9px;width:auto;font-size:14px}
+#channels button{margin:4px 4px 0 0}
+#server{color:#aacfbf}
+#history article{min-width:0}
+.clips>div{border:1px solid #413854;background:#110f19;border-radius:16px;padding:12px}
+.clips textarea,.clips input:not([type=checkbox]){width:100%;margin:6px 0}
+.clips .box{font-size:15px}
+.clips .box summary{color:#d8caff}
+.clips small{display:block;overflow-wrap:anywhere}
+.heat{display:flex;height:25px;gap:3px;margin:10px 0}
+.heat span{flex:1;border-radius:5px}
+#plan{display:grid;gap:6px;max-height:250px;overflow:auto}
+#plan button{text-align:left}
+#history video{max-height:350px}
+#history article>.row{gap:7px;flex-wrap:wrap}
+#history article>.row>b{flex:1;min-width:140px}
+#history article>a{margin-top:12px;background:#30234e}
+@media(max-width:500px){main{padding:14px}form,article{padding:14px}form{gap:4px}.clips{grid-template-columns:1fr}#source{max-width:65%}input,textarea,select{font-size:16px}h1{font-size:32px}}
 </style>
-<main><header><b><i>◢◤</i> Cutvion <small>0.5 α</small></b><button class="tiny" id="lang">EN</button></header>
+<main><header><b><i>◢◤</i> Cutvion <small>1.0</small></b><button class="tiny" id="lang">EN</button></header>
 <h1 data-en="Stream to clips">Из стрима в клипы</h1>
-<p>Turn streams into viral moments.</p>
-<details id="channels"><summary data-en="Find Russian-dubbed anime">Где найти аниме с русской озвучкой</summary>
-<a target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/channel/UCJ1MQEq1KYkaogKFQZqn_dw">Аниме на русском</a>
-<a target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/channel/UCpCM_ZJ47EbTwjYvYVb27PA">Reanimedia</a>
-<a target="_blank" rel="noopener noreferrer" href="https://rutube.ru/video/44a91a97173677838beb62036d8510a5/">Re:Zero · RUTUBE</a>
-<p data-en="Choose a video you can edit, then paste its individual link in Twitch / Anime.">Выбери видео, которое можно монтировать. Вставь ссылку на отдельную запись в «Twitch / Аниме».</p></details>
+<div class="row"><small id="server"></small><button class="tiny" id="jump" data-en="My clips ↓">Мои клипы ↓</button></div>
 <form id="editor"><div style="min-width:0">
 <label class="row"><span data-en="Source">Источник</span><select id="source">
 <option value="local" data-en="File or direct link">Файл или прямая ссылка</option>
 <option value="youtube">YouTube</option>
-<option value="online" data-en="Twitch / Anime">Twitch / Аниме</option></select></label>
+<option value="twitch">Twitch</option>
+<option value="anime" data-en="Anime · Russian">Аниме · RU</option>
+<option value="online">VK Видео / RUTUBE</option></select></label>
+<section id="channels" hidden>
+<div id="services"></div>
+<button type="button" class="tiny" id="copySource" data-en="Copy link">Копировать ссылку</button>
+<button type="button" class="tiny" id="ytFile" data-en="Choose a file">Выбрать файл</button>
+<small id="copyNotice" role="status"></small></section>
 <div id="online" hidden>
 <div id="ytHelp" hidden><label for="link" data-en="YouTube video link">Ссылка на видео YouTube</label>
 <small data-en="Tap Share → Copy link. Videos, Shorts and archived streams only. Use public videos you may edit.">Нажми «Поделиться» → «Копировать ссылку». Подойдут открытые ролики, Shorts и записи стримов, которые можно монтировать.</small>
 <p data-en="YouTube may block server downloads. If that happens, use your original video.">YouTube может запросить проверку и заблокировать загрузку с сервера. В этом случае выбери исходник с телефона.</p>
-<button type="button" class="tiny" id="ytFile" data-en="Choose a file instead">Выбрать файл с устройства</button></div>
+</div>
 <label id="otherLabel" for="link" data-en="Link to a recording, clip or episode">Ссылка на запись, клип или серию</label>
 <input id="link" type="url" style="width:100%" placeholder="https://www.twitch.tv/videos/…" maxlength="2048" disabled>
-<p id="providers">Twitch · RUTUBE · Bilibili.tv · Animation Digital Network</p>
+<p id="providers">Twitch · VK Видео · RUTUBE · Bilibili.tv · ADN</p>
 <p id="ytStatus" aria-live="polite" hidden></p>
 <label class="row"><span data-en="Start (hh:mm:ss)">Начало (чч:мм:сс)</span><input id="offset" type="text" style="width:123px" value="00:00:00" maxlength="9"></label>
 <label class="row" id="spanLabel"><span data-en="Scan interval">Искать в течение</span><select id="span"><option value="90">1:30</option><option value="180" selected>3:00</option><option value="300">5:00</option></select></label>
-<small id="otherHelp" data-en="Public recordings only. Set the time here, even if the URL has a timestamp. Use content you may edit.">Только открытые записи с разрешением на монтаж. Укажи время здесь, даже если в ссылке есть таймкод.</small>
+<small id="otherHelp" data-en="Public recordings only. Check the start time before editing. Use content you may edit.">Только открытые записи с разрешением на монтаж. Проверь время начала перед монтажом.</small>
 </div><div id="local">
 <label id="drop"><svg width="48" height="48" fill="none" stroke="#bea7ff" stroke-width="2.5" stroke-linecap="round"><path d="M24 32V7M14 17L24 7L34 17M6 29V37Q6 42 11 42H37Q42 42 42 37V29"/></svg>
 <strong id="name" data-en="Choose a video">Выбрать видео</strong><small>MP4 · MOV · MKV · WebM · 200 MB</small>
@@ -76,9 +98,10 @@ dialog::backdrop{background:#070611db}
 <label class="row"><span data-en="Switch after">Менять через</span><select id="interval">
 <option value="5" data-en="5 s">5 сек.</option><option value="10" selected data-en="10 s">10 сек.</option><option value="15" data-en="15 s">15 сек.</option><option id="full" value="0" data-en="End of file">До конца</option></select></label>
 <small data-en="When the files run out, generated animations take over.">Если файлов не хватит, дальше пойдут встроенные анимации.</small>
+</div>
 <label><input id="russian" type="checkbox" checked> <span data-en="Require Russian speech">Только русская озвучка</span></label>
 <small data-en="Audio comes from the top video. Speech detection does not translate audio.">Звук берётся сверху. Проверяем язык речи, без перевода и переозвучки.</small>
-</div>
+
 <label class="row"><span data-en="Selection">Выбор момента</span><select id="mode"><option value="series" data-en="Series · ~1 min">Серия · ~1 мин</option><option selected value="auto" data-en="Automatic">Автоматически</option><option value="manual" data-en="Manual">Вручную</option></select></label>
 <div id="auto"><label class="row"><span data-en="Up to">Максимум клипов</span><select id="count"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label></div>
 <div id="manual" hidden><label class="row"><span data-en="Start in seconds">Начало, сек.</span><input id="start" type="number" value="0" min="0" step="0.01" style="width:115px"></label><button class="tiny" type="button" id="here" data-en="Use player position">Взять время из плеера</button></div>
@@ -98,18 +121,23 @@ dialog::backdrop{background:#070611db}
 <input id="preset" placeholder="Название шаблона" maxlength="40"><button type="button" class="tiny" id="storeStyle" data-en="Save">Сохранить</button>
 <div id="templates"></div></details>
 <p><button class="primary" data-en="Create clips  ↗">Создать клипы  ↗</button></p><small>9:16 · 720 × 1280 · MP4</small></div></form>
-<p id="msg" role="status"></p><h2 data-en="History">История</h2><section id="history"></section></main>
+<p id="msg" role="status"></p><h2 data-en="My clips">Мои клипы</h2>
+<details class="box" id="planner"><summary data-en="Publishing plan">План публикаций</summary>
+<p data-en="Personal reminders only. Posting is manual.">Здесь хранятся твои планы. Публиковать нужно вручную.</p>
+<div id="plan"></div></details><section id="history"></section></main>
 <dialog id="editBox">
 <div class="row"><b data-en="Clip editor">Редактор клипа</b><button id="closeEdit">✕</button></div>
 <div id="screen"><video controls playsinline id="player"></video><div id="overlay"></div></div>
 <small data-en="Approximate preview · start, end in seconds and text. Empty text removes a cue.">Предпросмотр приблизительный. Начало и конец в секундах. Сотри текст, чтобы убрать фразу.</small>
 <div id="lines"></div>
 <button id="addLine" data-en="+ At playhead">+ В позиции плеера</button>
+<button id="saveLines" data-en="Save subtitles">Сохранить субтитры</button>
 <button id="export" data-en="Export MP4">Экспорт MP4</button>
 <div id="editMsg"></div>
 <label data-en="Cover title">Заголовок обложки</label><input id="titleText" maxlength="55">
 <button id="cover" data-en="Cover from frame">Обложка из кадра</button><div id="resultLink"></div>
 </dialog>
+<script src="/desk.js"></script>
 <script>
 const $=id=>document.getElementById(id), en=localStorage.lang==='en', t=(ru,eng)=>en?eng:ru
 if(en){document.documentElement.lang='en';document.querySelectorAll('[data-en]').forEach(x=>x.textContent=x.dataset.en);$('lang').textContent='RU'}
@@ -142,11 +170,17 @@ function panels(){
  if(!custom&&$('interval').value==='0')$('interval').value='10'
  $('library').hidden=!custom;$('bottom').required=false;$('bottom').disabled=!custom
 }
-$('layout').onchange=()=>{panels();$('cc').checked=splitMode()}
+$('layout').onchange=()=>{panels();$('cc').checked=splitMode();$('russian').checked=splitMode()||$('source').value==='anime'}
 $('style').onchange=panels
 panels()
 const online=()=>$('source').value!=='local'
 const youtube=()=>$('source').value==='youtube'
+function parseStamp(u){
+  const stamp=u.searchParams.get('t')||u.searchParams.get('start')||new URLSearchParams(u.hash.slice(1)).get('t')
+  const m=stamp?.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/i)
+  const sec=m?3600*(+m[1]||0)+60*(+m[2]||0)+(+m[3]||0):0
+  return sec<=604800?sec:0
+}
 function youtubeInfo(raw){
  try{
   const u=new URL(raw),host=u.host.toLowerCase().replace(/^www\./,''),path=u.pathname.replace(/\/+$/,'')
@@ -156,17 +190,23 @@ function youtubeInfo(raw){
   if(['youtube.com','m.youtube.com','music.youtube.com'].includes(host))
    id=path==='/watch'?u.searchParams.get('v'):path.match(/^\/(?:shorts|embed|live)\/([^/]+)$/)?.[1]
   if(!id||!/^[-\w]{11}$/.test(id))return
-  const stamp=u.searchParams.get('t')||u.searchParams.get('start')||new URLSearchParams(u.hash.slice(1)).get('t')
-  const m=stamp?.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/i)
-  const sec=m?3600*(+m[1]||0)+60*(+m[2]||0)+(+m[3]||0):0
+  const sec=parseStamp(u)
   return {id,sec:sec<=604800?sec:0}
  }catch{}
 }
 const badLink=t('Вставь ссылку на один ролик YouTube.','Paste a single YouTube video link.')
 let lastStamp=''
 $('link').oninput=()=>{
- if(!youtube())return
- const info=youtubeInfo($('link').value)
+ $('copyNotice').textContent=''
+ if(!youtube()&&$('source').value!=='twitch')return
+ let info=youtubeInfo($('link').value)
+ if(!youtube()){
+  try{
+   const u=new URL($('link').value)
+   if(!/^(?:(?:www|m|clips)\.)?twitch\.tv$/.test(u.hostname))return
+   info={sec:parseStamp(u)}
+  }catch{return}
+ }
  $('ytStatus').textContent=!$('link').value?'':!info?badLink:t('Ссылка распознана. Время можно изменить.','Link recognized. Adjust the start below.')
  if(info){
   const n=info.sec
@@ -178,9 +218,10 @@ $('link').oninput=()=>{
 }
 function sync(){
  const yt=youtube()
+ showServices($('source').value)
  for(const k of ['otherLabel','providers','otherHelp'])$(k).hidden=yt
  $('ytHelp').hidden=$('ytStatus').hidden=!yt
- $('link').placeholder=yt?'https://youtu.be/…':'https://www.twitch.tv/videos/…'
+ $('link').placeholder=yt?'https://youtu.be/…':$('source').value==='twitch'?'https://www.twitch.tv/videos/…':'https://rutube.ru/video/…'
  const remote=online(), auto=$('mode').value==='auto'
  $('online').hidden=!remote;$('local').hidden=remote
  $('link').required=remote;$('link').disabled=!remote
@@ -190,10 +231,19 @@ function sync(){
  $('auto').hidden=!auto;$('manual').hidden=auto||series||remote
  $('start').disabled=auto||series||remote;$('spanLabel').hidden=!auto&&!series
 }
-$('source').onchange=()=>{sync();$('link').oninput();msg('')}
+const memory={}
+let previous='local'
+$('source').onchange=()=>{
+ memory[previous]=[$('link').value,$('offset').value]
+ previous=$('source').value
+ const saved=memory[previous]||['','00:00:00']
+ $('link').value=saved[0];$('offset').value=saved[1]
+ if(previous==='anime')$('russian').checked=true
+ $('ytStatus').textContent='';sync();msg('')
+}
 function useOriginal(){
  $('source').value='local'
- sync()
+ $('source').onchange()
  msg('')
  $('editor').scrollIntoView()
  $('file').click()
@@ -201,19 +251,26 @@ function useOriginal(){
 $('ytFile').onclick=useOriginal
 $('mode').onchange=sync
 sync()
+initDesk()
 $('here').onclick=()=>$('start').value=$('preview').currentTime.toFixed(2)
 $('duration').oninput=e=>$('num').textContent=e.target.value
 const headers={'X-Cutvion':'1'}
 $('editor').onsubmit=async e=>{
  e.preventDefault();const remote=online()
  if((!video&&!remote)||busy)return
+ if(remote&&!youtube()){
+  let host=''
+  try{host=new URL($('link').value).hostname.replace(/^(www|m)\./,'')}catch{}
+  if($('source').value==='twitch'&&!['clips.twitch.tv','twitch.tv'].includes(host))return msg(t('Вставь ссылку Twitch на клип или запись.','Paste a Twitch clip or VOD URL.'))
+  if(host==='kinopoisk.ru')return msg(t('Кинопоиск доступен только для поиска. Загрузи файл с разрешением на монтаж.','Catalog only. Upload an authorized file.'))
+ }
  if(youtube()&&!youtubeInfo($('link').value))return msg(badLink)
  const parts=$('offset').value.trim().split(':')
  if(remote&&(parts.length>3||parts.some((v,i)=>!/^\d+$/.test(v)||(i>0&&+v>=60))))return msg(t('Укажи время, например 01:05:20','Use a time like 01:05:20'))
  busy=true;const btn=document.querySelector('.primary');btn.disabled=true
  let p=new URLSearchParams({count:$('count').value,duration:$('duration').value,captions:$('cc').checked})
  for(const id of ['hook','trim','smart'])p.set(id,$(id).checked)
- p.set('series',$('mode').value==='series')
+ p.set('russian',$('russian').checked);p.set('series',$('mode').value==='series')
  p.set('color',$('accent').value);p.set('top',$('ratio').value);p.set('size',$('size').value);p.set('position',$('position').value)
  if(!$('manual').hidden)p.set('start',$('start').value||0)
  if(remote){p.set('offset',parts.reduce((s,n)=>60*s+Number(n),0));p.set('span',$('span').value);p.set('manual',$('mode').value==='manual')}
@@ -234,13 +291,15 @@ $('editor').onsubmit=async e=>{
  }
  const r=await fetch(endpoint+p,{method:'POST',headers:requestHeaders,body})
  if(r.status===422&&(await r.clone().json()).detail==='background')return msg(t('Проверь ZIP и лимиты. Нужны видео MP4, MOV, WebM или MKV.','Check ZIP and limits. Include MP4, MOV, WebM or MKV.'))
- if(remote&&[400,422].includes(r.status))return msg(t('Проверь время и ссылку на отдельное видео Twitch, RUTUBE, Bilibili, ADN или YouTube.','Check time and single video URL on Twitch, RUTUBE, Bilibili, ADN or YouTube.'))
+ if(remote&&[400,422].includes(r.status))return msg(t('Проверь время и ссылку на отдельное видео Twitch, VK, RUTUBE, Bilibili, ADN или YouTube.','Check time and single video URL on Twitch, VK, RUTUBE, Bilibili, ADN or YouTube.'))
+ if(r.status===507)return msg(t('На сервере осталось меньше 2 ГБ. Скачай готовые серии и освободи место.','Less than 2 GB free. Save your results and free up space.'))
+ if(r.status===413)return msg(t('Слишком большой файл. Выбери видео до 200 МиБ.','Choose a file up to 200 MiB.'))
  if(!r.ok)throw Error(r.status)
  msg('');await refresh();$('history').scrollIntoView({behavior:'smooth'})}
  catch(err){msg(t('Ошибка загрузки. ','Upload failed. ')+err.message)}
  finally{busy=false;btn.disabled=false}
 }
-const errors={ytFailed:t('YouTube не отдал видео. Проверь время и доступ без входа. Если ролик твой, загрузи исходный файл.','YouTube import failed. Check start time and public access or upload your own file.'),space:t('Мало места на диске','Low disk space'),
+const errors={cancelled:t('Остановлено','Stopped'),bounds:t('Начало за пределами видео','Start time is outside the video'),ytFailed:t('YouTube не отдал видео. Проверь время и доступ без входа. Если ролик твой, загрузи исходный файл.','YouTube import failed. Check start time and public access or upload your own file.'),space:t('Мало места на диске','Low disk space'),
  language:t('Не удалось подтвердить русскую речь. Выбери участок с диалогом.','Russian speech not confirmed. Choose a section with dialogue.'),
  model:t('Whisper недоступен. Проверь загрузку модели.','Whisper unavailable. Check model download.'),
  silent:t('Нет распознанной речи. Попробуй другое время начала.','No speech detected. Try a different start time.'),
@@ -249,16 +308,25 @@ const status={background:t('Готовлю фон','Preparing background'),impor
 async function refresh(){
  const r=await fetch('/jobs',{cache:'no-store'});if(!r.ok)throw Error()
  const jobs=await r.json(), key=JSON.stringify(jobs)
+ if(!loadedNotes)await loadNotes()
  if(key===last)return
- last=key
- const h=$('history');h.replaceChildren()
+ last=key;allJobs=jobs;updatePlan()
+ const h=$('history')
+ const old=new Map([...h.children].map(node=>[node.dataset.key,node]))
+ if(!old.size)h.replaceChildren()
+ const visible=new Set(jobs.map(x=>x.id))
+ for(const [id,node] of old)if(!visible.has(id))node.remove()
  if(!jobs.length)h.textContent=t('Здесь появятся готовые клипы.','Your clips will appear here.')
- jobs.forEach(j=>{
+ jobs.forEach((j,index)=>{
+ const prior=old.get(j.id)
+ if(prior?.dataset.finished==='true')return
  const article=document.createElement('article'),finished=['done','error'].includes(j.stage)
+ article.dataset.key=j.id;article.dataset.finished=String(finished)
  article.innerHTML='<div class="row"><b>'+(j.provider?j.provider+' · ':'')+(errors[j.provider==='YouTube'&&j.reason==='unavailable'?'ytFailed':j.reason]||status[j.reason==='unavailable'?'unavailable':j.stage])+'</b>'+(finished?'<button class="tiny">'+t('Удалить','Delete')+'</button>':'<small>'+j.progress+'%</small>')+'</div>'
  if(!finished)article.innerHTML+='<progress max="100" value="'+j.progress+'"></progress>'
  if(j.warning)article.innerHTML+='<p>'+ (j.warning==='model'?t('Whisper недоступен. Без субтитров.','Whisper unavailable. No captions.'):t('Речь не найдена.','No speech detected.'))+'</p>'
- if(j.provider==='YouTube'&&j.reason==='unavailable'){
+ jobTools(article,j,finished)
+ if(j.reason==='unavailable'){
   const upload=document.createElement('button')
   upload.textContent=t('Выбрать файл с устройства','Choose a file instead')
   upload.type='button';upload.onclick=useOriginal
@@ -267,24 +335,25 @@ async function refresh(){
  const grid=document.createElement('div');grid.className='clips'
  j.clips.forEach((c,i)=>{
  const path='/media/'+j.id+'/'+i
- grid.innerHTML+='<div><video controls playsinline preload="metadata" src="'+path+'"></video><small>'+c.start+' – '+(c.end??c.start+c.duration).toFixed(2)+' s '+(c.sub?' · CC':'')+'</small><a href="'+path+'?download=true">'+t('Скачать MP4','Download MP4')+'</a></div>'
+ grid.innerHTML+='<div><video controls playsinline preload="none" src="'+path+'"></video><small>'+c.start+' – '+(c.end??c.start+c.duration).toFixed(2)+' s '+(c.sub?' · CC':'')+'</small><a href="'+path+'?download=true">'+t('Скачать MP4','Download MP4')+'</a></div>'
  })
  j.clips.forEach((c,i)=>{
-  if(!c.cues)return
+  if(!c.cues||!finished)return
   const card=grid.children[i]
   const edit=document.createElement('button');edit.textContent=t('Субтитры и обложка','Captions & cover')
   edit.onclick=()=>openClip(j,i)
-  const copy=document.createElement('textarea');copy.value=c.post
+  const copy=document.createElement('textarea');copy.value=noteFor(j,i).post
   const button=document.createElement('button');button.textContent=t('Копировать описание','Copy post')
   button.onclick=async()=>{try{await navigator.clipboard.writeText(copy.value);button.textContent='✓'}catch{copy.select()}}
-  card.append(edit,copy,button)
+  card.append(edit,copy,button);clipTools(card,j,i,copy)
  })
  article.append(grid)
- if(finished)article.querySelector('button').onclick=async()=>{if(confirm(t('Удалить эти клипы?','Delete these clips?'))){await fetch('/jobs/'+j.id,{method:'DELETE',headers});refresh()}}
- h.append(article)
+ if(finished)article.querySelector('button').onclick=async()=>{if(confirm(t('Удалить эти клипы?','Delete these clips?'))){await fetch('/jobs/'+j.id,{method:'DELETE',headers});for(const id in notes)if(id.startsWith(j.id+'/'))delete notes[id];refresh()}}
+ if(prior)prior.replaceWith(article)
+ else h.insertBefore(article,h.children[index]||null)
  })
 }
-async function poll(){try{await refresh()}catch{last='';msg(t('Проверяю соединение…','Reconnecting…'))}setTimeout(poll,2500)}poll()
+async function poll(){try{await refresh()}catch{last='';msg(t('Проверяю соединение…','Reconnecting…'))}setTimeout(poll,2500)}
 const keys=['layout','style','ratio','accent','size','position','interval','cc','russian','hook','smart','trim','mode','duration','count']
 let templates=JSON.parse(localStorage.getItem('cutvion.styles')||'[]')
 function showStyles(){
@@ -354,8 +423,9 @@ player.ontimeupdate=previewText
 function openClip(j,i){
  clipPath=j.id+'/'+i;theme=j.theme;player.src='/clean/'+clipPath
  $('lines').replaceChildren();$('resultLink').replaceChildren();$('editMsg').textContent=''
- $('titleText').value=j.clips[i].post.split('\n')[0].slice(0,55)
- j.clips[i].cues.forEach(c=>cue(...c));$('editBox').showModal()
+ $('titleText').value=noteFor(j,i).post.split('\n')[0].slice(0,55)
+ const saved=noteFor(j,i).cues
+ if(saved)saved.forEach(r=>cue(r.start,r.end,r.text));else j.clips[i].cues.forEach(c=>cue(...c));$('editBox').showModal()
 }
 $('addLine').onclick=()=>{cue(player.currentTime,Math.min(player.duration,player.currentTime+1.5),'');$('lines').lastChild.lastChild.focus()}
 $('closeEdit').onclick=()=>$('editBox').close()
@@ -392,4 +462,5 @@ $('cover').onclick=()=>{
  rows.forEach((line,i)=>{const y=580+68*i;ctx.fillStyle=i?theme[0]:'#fff';ctx.strokeText(line,360,y,650);ctx.fillText(line,360,y,650)})
  c.toBlob(b=>linkTo(b,'Cutvion.jpg'),'image/jpeg',.94)
 }
+poll()
 </script></html>

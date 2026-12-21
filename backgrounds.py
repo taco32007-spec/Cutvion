@@ -53,10 +53,12 @@ def collect(folder, uploads):
     return len(seen)
 
 
-def prepare(folder,style,length,interval):
+def prepare(folder,style,length,interval,rotation=0):
     remaining=length
     clips=[]
-    for path in sorted(folder.glob('panel-*'),key=lambda f:int(f.name.split('-')[1])):
+    files=sorted(folder.glob('panel-*'),key=lambda f:int(f.name.split('-')[1]))
+    rotation%=max(1,len(files))
+    for path in files[rotation:]+files[:rotation]:
         if remaining<.01:
             break
         seconds,_=engine.inspect_video(folder,path.name)

@@ -34,6 +34,9 @@ def canonical(raw):
     if host=='bilibili.tv' and re.fullmatch(
             r'/(?:[a-zA-Z]{2}/)?(?:play/[0-9]+/[0-9]+|video/[0-9]+)',path):
         return 'Bilibili','https://www.bilibili.tv'+path
+    if host in ('vk.com','m.vk.com','vkvideo.ru','m.vkvideo.ru'):
+        if re.fullmatch(r'/video-?[0-9]{1,14}_[0-9]{1,14}',path):
+            return 'VK Video','https://vkvideo.ru'+path
     if host=='rutube.ru' and re.fullmatch(r'/video/[0-9a-fA-F]{32}',path):
         return 'RUTUBE','https://rutube.ru'+path+'/'
     vid=''

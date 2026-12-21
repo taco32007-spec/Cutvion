@@ -6,6 +6,8 @@ import sources
 class TestLinks(unittest.TestCase):
     def test_extractors(self):
         for url,name in [
+            ('vkvideo.ru/video-123_456?list=test','vk'),
+            ('m.vk.com/video123_456','vk'),
             ('rutube.ru/video/44a91a97173677838beb62036d8510a5/','rutube'),
             ('m.twitch.tv/videos/123456?t=30s','twitch:vod'),
             ('www.twitch.tv/channel/clip/Example_2-X?ref=mobile','twitch:clips'),
@@ -31,7 +33,7 @@ class TestLinks(unittest.TestCase):
                 sources.canonical('https://'+link)
 
     def test_reject(self):
-        for url in ['http://localhost','https://twitch.tv/streamer',
+        for url in ['https://vk.com/video123_456/next','https://vkvideo.ru.evil/video123_456','http://localhost','https://twitch.tv/streamer',
                     'https://twitch.tv@localhost/videos/1','https://clips.twitch.tv.evil/ab',
                     'https://youtube.com/playlist?list=a','file:///etc/hosts']:
             with self.assertRaises(ValueError):
