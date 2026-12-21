@@ -14,10 +14,18 @@ button:disabled{opacity:.55}label{display:block;margin:10px 0}#drop{position:rel
 video{width:100%;max-height:440px;background:#08070b;border-radius:14px;margin:12px 0}
 input[type=range],progress{width:100%;accent-color:#b593ff}input[type=checkbox]{accent-color:#9061ff;width:18px;height:18px;vertical-align:middle}
 #msg{color:#eacaff}.tiny{font-size:14px;padding:7px 12px}summary{cursor:pointer;margin-top:12px} [hidden]{display:none!important}
+#channels a{display:inline-block;width:auto;font-size:14px;padding:7px 12px;background:#30234e;margin:4px 3px 4px 0}
+#panels{padding:10px 14px;border:1px solid #554177;border-radius:16px;background:#201931}
+#style{max-width:66%}
 </style>
 <main><header><b><i>◢◤</i> Cutvion</b><button class="tiny" id="lang">EN</button></header>
 <h1 data-en="Stream to clips">Из стрима в клипы</h1>
 <p>Turn streams into viral moments.</p>
+<details id="channels"><summary data-en="Find Russian-dubbed anime">Где найти аниме с русской озвучкой</summary>
+<a target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/channel/UCJ1MQEq1KYkaogKFQZqn_dw">Аниме на русском</a>
+<a target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/channel/UCpCM_ZJ47EbTwjYvYVb27PA">Reanimedia</a>
+<a target="_blank" rel="noopener noreferrer" href="https://rutube.ru/video/44a91a97173677838beb62036d8510a5/">Re:Zero · RUTUBE</a>
+<p data-en="Choose a video you can edit, then paste its individual link in Twitch / Anime.">Выбери видео, которое можно монтировать. Вставь ссылку на отдельную запись в «Twitch / Аниме».</p></details>
 <form id="editor"><div style="min-width:0">
 <label class="row"><span data-en="Source">Источник</span><select id="source">
 <option value="local" data-en="File or direct link">Файл или прямая ссылка</option>
@@ -25,7 +33,7 @@ input[type=range],progress{width:100%;accent-color:#b593ff}input[type=checkbox]{
 <div id="online" hidden>
 <label for="link" data-en="Link to a recording, clip or episode">Ссылка на запись, клип или серию</label>
 <input id="link" type="url" style="width:100%" placeholder="https://www.twitch.tv/videos/…" maxlength="2048" disabled>
-<p>Twitch · Bilibili.tv · Animation Digital Network · YouTube</p>
+<p>Twitch · RUTUBE · Bilibili.tv · Animation Digital Network · YouTube</p>
 <label class="row"><span data-en="Start (hh:mm:ss)">Начало (чч:мм:сс)</span><input id="offset" type="text" style="width:123px" value="00:00:00" maxlength="9"></label>
 <label class="row" id="spanLabel"><span data-en="Scan interval">Искать в течение</span><select id="span"><option value="90">1:30</option><option value="180" selected>3:00</option><option value="300">5:00</option></select></label>
 <small data-en="Public recordings only. Set the time here, even if the URL has a timestamp. Use content you may edit.">Только открытые записи с разрешением на монтаж. Укажи время здесь, даже если в ссылке есть таймкод.</small>
@@ -36,12 +44,20 @@ input[type=range],progress{width:100%;accent-color:#b593ff}input[type=checkbox]{
 <details><summary data-en="Import a direct link">Загрузить по прямой ссылке</summary><input type="url" id="url" placeholder="https://…/video.mp4"><button type="button" class="tiny" id="load" data-en="Import">Загрузить</button>
 <small data-en="Requires HTTPS and CORS. No platform pages.">Нужна HTTPS-ссылка на файл с поддержкой CORS. Страницы стримов не подходят.</small></details>
 <video id="preview" playsinline controls hidden></video></div></div>
-<div><label class="row"><span data-en="Selection">Выбор момента</span><select id="mode"><option value="auto" data-en="Automatic">Автоматически</option><option value="manual" data-en="Manual">Вручную</option></select></label>
+<div>
+<label class="row"><span data-en="Layout">Формат</span><select id="layout"><option value="split" data-en="Split screen">СДВГ · два видео</option><option value="single" data-en="Single video">Обычный</option></select></label>
+<div id="panels">
+<label class="row"><span data-en="Bottom">Снизу</span><select id="style"><option value="rings" data-en="Fire rings">Огненные кольца</option><option value="waves" data-en="Bead waves">Волна шариков</option><option value="custom" data-en="Upload video">Своё видео</option></select></label>
+<input id="bottom" type="file" accept="video/*,.webm,.mkv" hidden>
+<label><input id="russian" type="checkbox" checked> <span data-en="Require Russian speech">Только русская озвучка</span></label>
+<small data-en="Audio comes from the top video. Speech detection does not translate audio.">Звук берётся сверху. Проверяем язык речи, без перевода и переозвучки.</small>
+</div>
+<label class="row"><span data-en="Selection">Выбор момента</span><select id="mode"><option value="auto" data-en="Automatic">Автоматически</option><option value="manual" data-en="Manual">Вручную</option></select></label>
 <div id="auto"><label class="row"><span data-en="Up to">Максимум клипов</span><select id="count"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label></div>
 <div id="manual" hidden><label class="row"><span data-en="Start in seconds">Начало, сек.</span><input id="start" type="number" value="0" min="0" step="0.01" style="width:115px"></label><button class="tiny" type="button" id="here" data-en="Use player position">Взять время из плеера</button></div>
 <label class="row"><span data-en="Length in seconds">Длительность, сек.</span><b id="num">30</b></label><input id="duration" type="range" min="15" max="90" value="30">
-<label><input id="cc" type="checkbox"> <span data-en="Speech analysis & captions">Анализ речи и субтитры</span></label>
-<small data-en="Audio peaks by default. Whisper downloads on first use.">По умолчанию ищем пики звука. При включении субтитров впервые загрузится Whisper.</small>
+<label><input id="cc" type="checkbox" checked> <span data-en="Speech analysis & captions">Автосубтитры</span></label>
+<small data-en="Audio peaks by default. Whisper downloads on first use.">Для проверки речи и субтитров при первом запуске загрузится Whisper.</small>
 <p><button class="primary" data-en="Create clips  ↗">Создать клипы  ↗</button></p><small>9:16 · 720 × 1280 · MP4</small></div></form>
 <p id="msg" role="status"></p><h2 data-en="History">История</h2><section id="history"></section></main>
 <script>
@@ -68,6 +84,15 @@ $('load').onclick=async()=>{
  $('file').value='';choose(new Blob(chunks,{type:r.headers.get('content-type')}));$('url').value=''
  }catch{msg(t('Ссылка недоступна. Выбери файл с устройства.','Import failed. Choose a local file.'))}
 }
+const splitMode=()=>$('layout').value==='split'
+function panels(){
+ const custom=splitMode()&&$('style').value==='custom'
+ $('panels').hidden=!splitMode();$('bottom').hidden=!custom
+ $('bottom').required=custom;$('bottom').disabled=!custom
+}
+$('layout').onchange=()=>{panels();$('cc').checked=splitMode()}
+$('style').onchange=panels
+panels()
 const online=()=>$('source').value==='online'
 function sync(){
  const remote=online(), auto=$('mode').value==='auto'
@@ -92,14 +117,31 @@ $('editor').onsubmit=async e=>{
  if(!$('manual').hidden)p.set('start',$('start').value||0)
  if(remote){p.set('offset',parts.reduce((s,n)=>60*s+Number(n),0));p.set('span',$('span').value);p.set('manual',$('mode').value==='manual')}
  msg(t('Создаю задачу…','Creating job…'))
- try{const r=await fetch((remote?'/import?':'/jobs?')+p,{method:'POST',headers:remote?{...headers,'Content-Type':'application/json'}:headers,body:remote?JSON.stringify({url:$('link').value}):video})
- if(remote&&[400,422].includes(r.status))return msg(t('Проверь время и ссылку на отдельное видео Twitch, Bilibili, ADN или YouTube.','Check time and single video URL on Twitch, Bilibili, ADN or YouTube.'))
+ try{
+ let endpoint=remote?'/import?':'/jobs?', body=remote?JSON.stringify({url:$('link').value}):video
+ let requestHeaders=remote?{...headers,'Content-Type':'application/json'}:headers
+ if(splitMode()){
+  endpoint='/split?';body=new FormData();requestHeaders=headers
+  p.set('style',$('style').value);p.set('russian',$('russian').checked)
+  if(remote)body.append('url',$('link').value);else body.append('video',video)
+  if($('style').value==='custom'){
+   const bg=$('bottom').files[0];if(!bg||bg.size>209715200)return msg('Max 200 MB')
+   body.append('bottom',bg)
+  }
+ }
+ const r=await fetch(endpoint+p,{method:'POST',headers:requestHeaders,body})
+ if(remote&&[400,422].includes(r.status))return msg(t('Проверь время и ссылку на отдельное видео Twitch, RUTUBE, Bilibili, ADN или YouTube.','Check time and single video URL on Twitch, RUTUBE, Bilibili, ADN or YouTube.'))
  if(!r.ok)throw Error(r.status)
  msg('');await refresh();$('history').scrollIntoView({behavior:'smooth'})}
  catch(err){msg(t('Ошибка загрузки. ','Upload failed. ')+err.message)}
  finally{busy=false;btn.disabled=false}
 }
-const status={importing:t('Загружаю фрагмент…','Importing section…'),unavailable:t('Не удалось получить видео. Проверь доступ без входа и время начала или загрузи файл.','Check public access and start time or upload a file.'),queue:t('В очереди','Queued'),probe:t('Проверка','Checking'),speech:t('Распознавание речи','Transcribing'),analysis:t('Поиск моментов','Finding highlights'),render:t('Монтаж','Rendering'),done:t('Готово','Ready'),error:t('Проверь формат, время начала и длину видео (до 1 часа)','Check format, start time and length (1 hour max)')}
+const errors={
+ language:t('Не удалось подтвердить русскую речь. Выбери участок с диалогом.','Russian speech not confirmed. Choose a section with dialogue.'),
+ model:t('Whisper недоступен. Проверь загрузку модели.','Whisper unavailable. Check model download.'),
+ silent:t('Нет распознанной речи. Попробуй другое время начала.','No speech detected. Try a different start time.'),
+ background:t('Не удалось открыть нижнее видео. Выбери другой файл.','Cannot read the bottom video. Choose another file.')}
+const status={background:t('Готовлю фон','Preparing background'),importing:t('Загружаю фрагмент…','Importing section…'),unavailable:t('Не удалось получить видео. Проверь доступ без входа и время начала или загрузи файл.','Check public access and start time or upload a file.'),queue:t('В очереди','Queued'),probe:t('Проверка','Checking'),speech:t('Распознавание речи','Transcribing'),analysis:t('Поиск моментов','Finding highlights'),render:t('Монтаж','Rendering'),done:t('Готово','Ready'),error:t('Проверь формат, время начала и длину видео (до 1 часа)','Check format, start time and length (1 hour max)')}
 async function refresh(){
  const r=await fetch('/jobs',{cache:'no-store'});if(!r.ok)throw Error()
  const jobs=await r.json(), key=JSON.stringify(jobs)
@@ -109,7 +151,7 @@ async function refresh(){
  if(!jobs.length)h.textContent=t('Здесь появятся готовые клипы.','Your clips will appear here.')
  jobs.forEach(j=>{
  const article=document.createElement('article'),finished=['done','error'].includes(j.stage)
- article.innerHTML='<div class="row"><b>'+(j.provider?j.provider+' · ':'')+status[j.reason==='unavailable'?'unavailable':j.stage]+'</b>'+(finished?'<button class="tiny">'+t('Удалить','Delete')+'</button>':'<small>'+j.progress+'%</small>')+'</div>'
+ article.innerHTML='<div class="row"><b>'+(j.provider?j.provider+' · ':'')+(errors[j.reason]||status[j.reason==='unavailable'?'unavailable':j.stage])+'</b>'+(finished?'<button class="tiny">'+t('Удалить','Delete')+'</button>':'<small>'+j.progress+'%</small>')+'</div>'
  if(!finished)article.innerHTML+='<progress max="100" value="'+j.progress+'"></progress>'
  if(j.warning)article.innerHTML+='<p>'+ (j.warning==='model'?t('Whisper недоступен. Без субтитров.','Whisper unavailable. No captions.'):t('Речь не найдена.','No speech detected.'))+'</p>'
  const grid=document.createElement('div');grid.className='clips'

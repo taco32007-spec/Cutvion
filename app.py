@@ -6,9 +6,10 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 
-from fastapi import Body, FastAPI, Request, HTTPException
+from fastapi import Form, UploadFile, Body, FastAPI, Request, HTTPException
 from fastapi.responses import FileResponse
 import engine
+import loops
 import sources
 
 app = FastAPI(docs_url=None, redoc_url=None)
@@ -29,10 +30,11 @@ for key, data in sql('SELECT id,data FROM jobs'):
     if old['stage'] not in ('done','error'):
         old['stage'] = 'error'
         sql('UPDATE jobs SET data=? WHERE id=?', (json.dumps(old),key))
-    (root/key/'source').unlink(missing_ok=True)
+    for tmp in ('source','bottom','audio.mkv','captions.srt'):
+        (root/key/tmp).unlink(missing_ok=True)
 
 
-def process(job, start, duration, count, captions, url=None, offset=0, span=180):
+def process(job, start, duration, count, captions, url=None, offset=0, span=180, style=None, russian=False):
     path = root/job['id']
 
     def save(stage, progress):
@@ -48,18 +50,32 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180)
                 job['reason']='unavailable'
                 return save('error',0)
         save('probe', 5)
+        if style=='custom':
+            try:
+                engine.inspect_video(path,'bottom')
+            except Exception:
+                job['reason']='background'
+                return save('error',0)
+        if russian:
+            engine.select_russian(path)
         total, audio = engine.inspect_video(path)
         if start is not None and not 0 <= start < total-.5:
             job['reason'] = 'bounds'
             return save('error', 0)
         duration = min(duration, total-(start or 0))
         words = []
-        if captions and audio:
+        if (captions or russian) and audio:
             save('speech', 12)
             try:
-                words = engine.speech(path)
+                words = engine.speech(path,russian)
+            except engine.LanguageError:
+                job['reason']='language'
+                return save('error',0)
             except Exception:
                 job['warning'] = 'model'
+        if (russian or (style and captions)) and not words:
+            job['reason']=job.get('warning','silent')
+            return save('error',0)
         if captions and not words and not job.get('warning'):
             job['warning'] = 'silent'
         save('analysis', 40)
@@ -68,18 +84,21 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180)
             starts = engine.highlights(volume, words, total, duration, count)
         else:
             starts = [start]
+        if style and style!='custom':
+            save('background',45)
+            loops.generate(path,style)
         for i, t in enumerate(starts):
             save('render', 50+int(i*48/len(starts)))
             name = f'{i}.mp4'
-            sub = engine.render(path, name, t, duration, words)
+            sub = engine.render(path, name, t, duration, words if captions else [],bool(style))
             job['clips'].append(dict(start=round(offset+t,2), duration=round(duration,2), sub=sub))
         save('done', 100)
     except Exception as exc:
         print(type(exc).__name__, getattr(exc,'stderr',b'')[:500], flush=True)
         save('error', 0)
     finally:
-        (path/'source').unlink(missing_ok=True)
-        (path/'captions.srt').unlink(missing_ok=True)
+        for tmp in ('source','bottom','audio.mkv','captions.srt'):
+            (path/tmp).unlink(missing_ok=True)
 
 
 @app.get('/')
@@ -131,6 +150,50 @@ def import_video(request:Request, duration:int=30, count:int=3, captions:bool=Fa
     sql('INSERT INTO jobs VALUES (?,?)',(key,json.dumps(job)))
     pool.submit(process,job,0 if manual else None,duration,count,captions,
                 clean,offset,duration if manual else span)
+    return {'id':key}
+
+
+@app.post('/split')
+def split_video(request: Request, style: str, duration: int=30, count: int=3,
+                captions: bool=True, russian: bool=True, start: float | None=None,
+                offset: int=0, span: int=180, manual: bool=False,
+                url: str=Form('',max_length=2048), video: UploadFile | None=None,
+                bottom: UploadFile | None=None):
+    if request.headers.get('x-cutvion')!='1':
+        raise HTTPException(403)
+    if not (style in ('rings','waves','custom') and 15<=duration<=90 and 1<=count<=5
+            and 0<=offset<=604800 and span in (90,180,300) and bool(url)!=bool(video)
+            and (style=='custom')==bool(bottom)):
+        raise HTTPException(400)
+    if shutil.disk_usage(root).free<2*1024**3:
+        raise HTTPException(507)
+    key=uuid.uuid4().hex
+    job=dict(id=key,stage='queue',progress=1,clips=[],style=style)
+    clean=None
+    if url:
+        try:
+            job['provider'],clean=sources.canonical(url.strip())
+        except ValueError:
+            raise HTTPException(400)
+        start=0 if manual else None
+        if manual:
+            span=duration
+    else:
+        offset=0
+    path=root/key
+    path.mkdir()
+    try:
+        for item,filename in ((video,'source'),(bottom,'bottom')):
+            if item is not None:
+                if not item.size or item.size>sources.LIMIT:
+                    raise HTTPException(413)
+                with (path/filename).open('wb') as out:
+                    shutil.copyfileobj(item.file,out)
+        sql('INSERT INTO jobs VALUES (?,?)',(key,json.dumps(job)))
+    except Exception:
+        shutil.rmtree(path,ignore_errors=True)
+        raise
+    pool.submit(process,job,start,duration,count,captions,clean,offset,span,style,russian)
     return {'id':key}
 
 

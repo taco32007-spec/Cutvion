@@ -6,6 +6,7 @@ import sources
 class TestLinks(unittest.TestCase):
     def test_extractors(self):
         for url,name in [
+            ('rutube.ru/video/44a91a97173677838beb62036d8510a5/','rutube'),
             ('m.twitch.tv/videos/123456?t=30s','twitch:vod'),
             ('www.twitch.tv/channel/clip/Example_2-X?ref=mobile','twitch:clips'),
             ('clips.twitch.tv/ExampleSlug','twitch:clips'),
