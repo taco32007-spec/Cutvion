@@ -49,7 +49,9 @@ dialog::backdrop{background:#070611db}
 <option value="online" data-en="Twitch / Anime">Twitch / Аниме</option></select></label>
 <div id="online" hidden>
 <div id="ytHelp" hidden><label for="link" data-en="YouTube video link">Ссылка на видео YouTube</label>
-<small data-en="Tap Share → Copy link. Videos, Shorts and archived streams only. Use public videos you may edit.">Нажми «Поделиться» → «Копировать ссылку». Подойдут открытые ролики, Shorts и записи стримов, которые можно монтировать.</small></div>
+<small data-en="Tap Share → Copy link. Videos, Shorts and archived streams only. Use public videos you may edit.">Нажми «Поделиться» → «Копировать ссылку». Подойдут открытые ролики, Shorts и записи стримов, которые можно монтировать.</small>
+<p data-en="YouTube may block server downloads. If that happens, use your original video.">YouTube может запросить проверку и заблокировать загрузку с сервера. В этом случае выбери исходник с телефона.</p>
+<button type="button" class="tiny" id="ytFile" data-en="Choose a file instead">Выбрать файл с устройства</button></div>
 <label id="otherLabel" for="link" data-en="Link to a recording, clip or episode">Ссылка на запись, клип или серию</label>
 <input id="link" type="url" style="width:100%" placeholder="https://www.twitch.tv/videos/…" maxlength="2048" disabled>
 <p id="providers">Twitch · RUTUBE · Bilibili.tv · Animation Digital Network</p>
@@ -189,6 +191,14 @@ function sync(){
  $('start').disabled=auto||series||remote;$('spanLabel').hidden=!auto&&!series
 }
 $('source').onchange=()=>{sync();$('link').oninput();msg('')}
+function useOriginal(){
+ $('source').value='local'
+ sync()
+ msg('')
+ $('editor').scrollIntoView()
+ $('file').click()
+}
+$('ytFile').onclick=useOriginal
 $('mode').onchange=sync
 sync()
 $('here').onclick=()=>$('start').value=$('preview').currentTime.toFixed(2)
@@ -248,6 +258,12 @@ async function refresh(){
  article.innerHTML='<div class="row"><b>'+(j.provider?j.provider+' · ':'')+(errors[j.provider==='YouTube'&&j.reason==='unavailable'?'ytFailed':j.reason]||status[j.reason==='unavailable'?'unavailable':j.stage])+'</b>'+(finished?'<button class="tiny">'+t('Удалить','Delete')+'</button>':'<small>'+j.progress+'%</small>')+'</div>'
  if(!finished)article.innerHTML+='<progress max="100" value="'+j.progress+'"></progress>'
  if(j.warning)article.innerHTML+='<p>'+ (j.warning==='model'?t('Whisper недоступен. Без субтитров.','Whisper unavailable. No captions.'):t('Речь не найдена.','No speech detected.'))+'</p>'
+ if(j.provider==='YouTube'&&j.reason==='unavailable'){
+  const upload=document.createElement('button')
+  upload.textContent=t('Выбрать файл с устройства','Choose a file instead')
+  upload.type='button';upload.onclick=useOriginal
+  article.append(upload)
+ }
  const grid=document.createElement('div');grid.className='clips'
  j.clips.forEach((c,i)=>{
  const path='/media/'+j.id+'/'+i
