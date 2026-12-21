@@ -6,9 +6,10 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 
-from fastapi import FastAPI, Request, HTTPException
+from fastapi import Body, FastAPI, Request, HTTPException
 from fastapi.responses import FileResponse
 import engine
+import sources
 
 app = FastAPI(docs_url=None, redoc_url=None)
 pool = ThreadPoolExecutor(max_workers=1)
@@ -31,7 +32,7 @@ for key, data in sql('SELECT id,data FROM jobs'):
     (root/key/'source').unlink(missing_ok=True)
 
 
-def process(job, start, duration, count, captions):
+def process(job, start, duration, count, captions, url=None, offset=0, span=180):
     path = root/job['id']
 
     def save(stage, progress):
@@ -39,6 +40,13 @@ def process(job, start, duration, count, captions):
         sql('INSERT OR REPLACE INTO jobs VALUES (?,?)', (job['id'],json.dumps(job)))
 
     try:
+        if url:
+            save('importing', 3)
+            try:
+                sources.download(path,url,offset,span)
+            except Exception:
+                job['reason']='unavailable'
+                return save('error',0)
         save('probe', 5)
         total, audio = engine.inspect_video(path)
         if start is not None and not 0 <= start < total-.5:
@@ -64,7 +72,7 @@ def process(job, start, duration, count, captions):
             save('render', 50+int(i*48/len(starts)))
             name = f'{i}.mp4'
             sub = engine.render(path, name, t, duration, words)
-            job['clips'].append(dict(start=round(t,2), duration=round(duration,2), sub=sub))
+            job['clips'].append(dict(start=round(offset+t,2), duration=round(duration,2), sub=sub))
         save('done', 100)
     except Exception as exc:
         print(type(exc).__name__, getattr(exc,'stderr',b'')[:500], flush=True)
@@ -101,6 +109,28 @@ async def upload(request: Request, duration: int=30, count: int=3,
         shutil.rmtree(path)
         raise
     pool.submit(process, job, start, duration, count, captions)
+    return {'id':key}
+
+
+@app.post('/import')
+def import_video(request:Request, duration:int=30, count:int=3, captions:bool=False,
+                 offset:int=0, span:int=180, manual:bool=False, url:str=Body(embed=True,max_length=2048)):
+    if request.headers.get('x-cutvion')!='1':
+        raise HTTPException(403)
+    if not (15<=duration<=90 and 1<=count<=5 and 0<=offset<=604800 and span in (90,180,300)):
+        raise HTTPException(400)
+    try:
+        provider,clean=sources.canonical(url.strip())
+    except ValueError:
+        raise HTTPException(400)
+    if shutil.disk_usage(root).free<2*1024**3:
+        raise HTTPException(507)
+    key=uuid.uuid4().hex
+    (root/key).mkdir()
+    job=dict(id=key,stage='queue',progress=1,clips=[],provider=provider)
+    sql('INSERT INTO jobs VALUES (?,?)',(key,json.dumps(job)))
+    pool.submit(process,job,0 if manual else None,duration,count,captions,
+                clean,offset,duration if manual else span)
     return {'id':key}
 
 

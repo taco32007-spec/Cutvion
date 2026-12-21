@@ -7,7 +7,7 @@ header{padding-bottom:20px;border-bottom:1px solid #ffffff19;font-size:23px;lett
 b i{color:#b494ff;font-style:normal}small,p{color:#b7b2c9}h1{font-size:clamp(32px,5vw,52px);letter-spacing:-.05em;line-height:1.04;margin:38px 0 10px}
 form,article{background:#171620;border:1px solid #323040;border-radius:22px;padding:20px;margin-top:22px}
 form,.clips{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:22px}
-button,input,select,a{font:inherit;color:inherit;background:#262432;border:1px solid #423d53;border-radius:12px;padding:10px;max-width:100%}button,a,select{cursor:pointer}button:hover,a:hover{filter:brightness(1.2)}
+button,input,select,a{font:inherit;color:inherit;background:#262432;border:1px solid #423d53;border-radius:12px;padding:10px;max-width:100%}button,a,select{cursor:pointer;min-width:0}form>div{min-width:0}#source{max-width:68%}button:hover,a:hover{filter:brightness(1.2)}
 a,button.primary{display:block;width:100%;background:#7450e5;color:white;font-weight:650;text-align:center;text-decoration:none;padding:14px}
 button:disabled{opacity:.55}label{display:block;margin:10px 0}#drop{position:relative;display:grid;align-content:center;text-align:center;min-height:220px;background:linear-gradient(130deg,#30244c,#201b31);border:1px dashed #9975e4;border-radius:16px;overflow-wrap:anywhere;padding:16px;margin:0}
 #drop input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}#drop svg{margin:0 auto 15px}
@@ -18,13 +18,24 @@ input[type=range],progress{width:100%;accent-color:#b593ff}input[type=checkbox]{
 <main><header><b><i>◢◤</i> Cutvion</b><button class="tiny" id="lang">EN</button></header>
 <h1 data-en="Stream to clips">Из стрима в клипы</h1>
 <p>Turn streams into viral moments.</p>
-<form id="editor"><div>
+<form id="editor"><div style="min-width:0">
+<label class="row"><span data-en="Source">Источник</span><select id="source">
+<option value="local" data-en="File or direct link">Файл или прямая ссылка</option>
+<option value="online" data-en="Twitch / Anime">Twitch / Аниме</option></select></label>
+<div id="online" hidden>
+<label for="link" data-en="Link to a recording, clip or episode">Ссылка на запись, клип или серию</label>
+<input id="link" type="url" style="width:100%" placeholder="https://www.twitch.tv/videos/…" maxlength="2048" disabled>
+<p>Twitch · Bilibili.tv · Animation Digital Network · YouTube</p>
+<label class="row"><span data-en="Start (hh:mm:ss)">Начало (чч:мм:сс)</span><input id="offset" type="text" style="width:123px" value="00:00:00" maxlength="9"></label>
+<label class="row" id="spanLabel"><span data-en="Scan interval">Искать в течение</span><select id="span"><option value="90">1:30</option><option value="180" selected>3:00</option><option value="300">5:00</option></select></label>
+<small data-en="Public recordings only. Set the time here, even if the URL has a timestamp. Use content you may edit.">Только открытые записи с разрешением на монтаж. Укажи время здесь, даже если в ссылке есть таймкод.</small>
+</div><div id="local">
 <label id="drop"><svg width="48" height="48" fill="none" stroke="#bea7ff" stroke-width="2.5" stroke-linecap="round"><path d="M24 32V7M14 17L24 7L34 17M6 29V37Q6 42 11 42H37Q42 42 42 37V29"/></svg>
 <strong id="name" data-en="Choose a video">Выбрать видео</strong><small>MP4 · MOV · MKV · WebM · 200 MB</small>
 <input required type="file" id="file" accept="video/*,.mkv,.webm"></label>
 <details><summary data-en="Import a direct link">Загрузить по прямой ссылке</summary><input type="url" id="url" placeholder="https://…/video.mp4"><button type="button" class="tiny" id="load" data-en="Import">Загрузить</button>
 <small data-en="Requires HTTPS and CORS. No platform pages.">Нужна HTTPS-ссылка на файл с поддержкой CORS. Страницы стримов не подходят.</small></details>
-<video id="preview" playsinline controls hidden></video></div>
+<video id="preview" playsinline controls hidden></video></div></div>
 <div><label class="row"><span data-en="Selection">Выбор момента</span><select id="mode"><option value="auto" data-en="Automatic">Автоматически</option><option value="manual" data-en="Manual">Вручную</option></select></label>
 <div id="auto"><label class="row"><span data-en="Up to">Максимум клипов</span><select id="count"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label></div>
 <div id="manual" hidden><label class="row"><span data-en="Start in seconds">Начало, сек.</span><input id="start" type="number" value="0" min="0" step="0.01" style="width:115px"></label><button class="tiny" type="button" id="here" data-en="Use player position">Взять время из плеера</button></div>
@@ -57,24 +68,38 @@ $('load').onclick=async()=>{
  $('file').value='';choose(new Blob(chunks,{type:r.headers.get('content-type')}));$('url').value=''
  }catch{msg(t('Ссылка недоступна. Выбери файл с устройства.','Import failed. Choose a local file.'))}
 }
-$('mode').onchange=()=>{const a=$('mode').value==='auto';$('auto').hidden=!a;$('manual').hidden=a;$('start').disabled=a}
-$('mode').onchange()
+const online=()=>$('source').value==='online'
+function sync(){
+ const remote=online(), auto=$('mode').value==='auto'
+ $('online').hidden=!remote;$('local').hidden=remote
+ $('link').required=remote;$('link').disabled=!remote
+ $('file').disabled=remote;$('url').disabled=remote
+ $('auto').hidden=!auto;$('manual').hidden=auto||remote
+ $('start').disabled=auto||remote;$('spanLabel').hidden=!auto
+}
+$('source').onchange=$('mode').onchange=sync
+sync()
 $('here').onclick=()=>$('start').value=$('preview').currentTime.toFixed(2)
 $('duration').oninput=e=>$('num').textContent=e.target.value
 const headers={'X-Cutvion':'1'}
 $('editor').onsubmit=async e=>{
- e.preventDefault();if(!video||busy)return
+ e.preventDefault();const remote=online()
+ if((!video&&!remote)||busy)return
+ const parts=$('offset').value.trim().split(':')
+ if(remote&&(parts.length>3||parts.some((v,i)=>!/^\d+$/.test(v)||(i>0&&+v>=60))))return msg(t('Укажи время, например 01:05:20','Use a time like 01:05:20'))
  busy=true;const btn=document.querySelector('.primary');btn.disabled=true
  let p=new URLSearchParams({count:$('count').value,duration:$('duration').value,captions:$('cc').checked})
  if(!$('manual').hidden)p.set('start',$('start').value||0)
- msg(t('Отправляю видео…','Uploading…'))
- try{const r=await fetch('/jobs?'+p,{method:'POST',headers,body:video})
+ if(remote){p.set('offset',parts.reduce((s,n)=>60*s+Number(n),0));p.set('span',$('span').value);p.set('manual',$('mode').value==='manual')}
+ msg(t('Создаю задачу…','Creating job…'))
+ try{const r=await fetch((remote?'/import?':'/jobs?')+p,{method:'POST',headers:remote?{...headers,'Content-Type':'application/json'}:headers,body:remote?JSON.stringify({url:$('link').value}):video})
+ if(remote&&[400,422].includes(r.status))return msg(t('Проверь время и ссылку на отдельное видео Twitch, Bilibili, ADN или YouTube.','Check time and single video URL on Twitch, Bilibili, ADN or YouTube.'))
  if(!r.ok)throw Error(r.status)
  msg('');await refresh();$('history').scrollIntoView({behavior:'smooth'})}
  catch(err){msg(t('Ошибка загрузки. ','Upload failed. ')+err.message)}
  finally{busy=false;btn.disabled=false}
 }
-const status={queue:t('В очереди','Queued'),probe:t('Проверка','Checking'),speech:t('Распознавание речи','Transcribing'),analysis:t('Поиск моментов','Finding highlights'),render:t('Монтаж','Rendering'),done:t('Готово','Ready'),error:t('Проверь формат, время начала и длину видео (до 1 часа)','Check format, start time and length (1 hour max)')}
+const status={importing:t('Загружаю фрагмент…','Importing section…'),unavailable:t('Не удалось получить видео. Проверь доступ без входа и время начала или загрузи файл.','Check public access and start time or upload a file.'),queue:t('В очереди','Queued'),probe:t('Проверка','Checking'),speech:t('Распознавание речи','Transcribing'),analysis:t('Поиск моментов','Finding highlights'),render:t('Монтаж','Rendering'),done:t('Готово','Ready'),error:t('Проверь формат, время начала и длину видео (до 1 часа)','Check format, start time and length (1 hour max)')}
 async function refresh(){
  const r=await fetch('/jobs',{cache:'no-store'});if(!r.ok)throw Error()
  const jobs=await r.json(), key=JSON.stringify(jobs)
@@ -84,7 +109,7 @@ async function refresh(){
  if(!jobs.length)h.textContent=t('Здесь появятся готовые клипы.','Your clips will appear here.')
  jobs.forEach(j=>{
  const article=document.createElement('article'),finished=['done','error'].includes(j.stage)
- article.innerHTML='<div class="row"><b>'+status[j.stage]+'</b>'+(finished?'<button class="tiny">'+t('Удалить','Delete')+'</button>':'<small>'+j.progress+'%</small>')+'</div>'
+ article.innerHTML='<div class="row"><b>'+(j.provider?j.provider+' · ':'')+status[j.reason==='unavailable'?'unavailable':j.stage]+'</b>'+(finished?'<button class="tiny">'+t('Удалить','Delete')+'</button>':'<small>'+j.progress+'%</small>')+'</div>'
  if(!finished)article.innerHTML+='<progress max="100" value="'+j.progress+'"></progress>'
  if(j.warning)article.innerHTML+='<p>'+ (j.warning==='model'?t('Whisper недоступен. Без субтитров.','Whisper unavailable. No captions.'):t('Речь не найдена.','No speech detected.'))+'</p>'
  const grid=document.createElement('div');grid.className='clips'
