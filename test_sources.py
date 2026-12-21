@@ -19,6 +19,17 @@ class TestLinks(unittest.TestCase):
             self.assertTrue(any(ie.IE_NAME==name and ie.suitable(clean)
                                 for ie in gen_extractor_classes()),clean)
 
+    def test_youtube(self):
+        for link in ['m.youtube.com/watch?v=abcdefghijk&t=45', 'youtu.be/abcdefghijk?si=x',
+                     'www.youtube.com/shorts/abcdefghijk', 'youtube.com/live/abcdefghijk?list=x',
+                     'youtube.com/embed/abcdefghijk?start=50','music.youtube.com/watch?v=abcdefghijk']:
+            self.assertEqual(sources.canonical('https://'+link),
+                             ('YouTube','https://www.youtube.com/watch?v=abcdefghijk'))
+        for link in ['youtube.com/live/abcdefghijk/other','youtube.com/@creator/live',
+                     'youtu.be/short','youtube.com.evil/watch?v=abcdefghijk']:
+            with self.assertRaises(ValueError):
+                sources.canonical('https://'+link)
+
     def test_reject(self):
         for url in ['http://localhost','https://twitch.tv/streamer',
                     'https://twitch.tv@localhost/videos/1','https://clips.twitch.tv.evil/ab',

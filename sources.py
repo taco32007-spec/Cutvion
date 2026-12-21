@@ -37,11 +37,11 @@ def canonical(raw):
     if host=='rutube.ru' and re.fullmatch(r'/video/[0-9a-fA-F]{32}',path):
         return 'RUTUBE','https://rutube.ru'+path+'/'
     vid=''
-    if host in ('youtube.com','m.youtube.com'):
+    if host in ('youtube.com','m.youtube.com','music.youtube.com'):
         if path=='/watch':
             vid=parse_qs(u.query).get('v',[''])[0]
-        elif path.startswith('/shorts/'):
-            vid=path[8:]
+        elif path.startswith(('/shorts/','/live/','/embed/')):
+            vid=path.split('/',2)[2]
     if host=='youtu.be':
         vid=path[1:]
     if re.fullmatch('[a-zA-Z0-9_-]{11}',vid):
