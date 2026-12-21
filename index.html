@@ -1,6 +1,7 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cutvion · Studio</title>
 <style>
+#tt{overflow-wrap:anywhere}#tt a{margin-top:8px}
 *{box-sizing:border-box}body{margin:0;color:#f6f5ff;background:radial-gradient(ellipse at 70% 0,#241943,transparent 55%),#0c0b12;min-height:100vh;font:16px/1.5 system-ui,sans-serif;color-scheme:dark}
 main{max-width:980px;margin:auto;padding:20px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 header{padding-bottom:20px;border-bottom:1px solid #ffffff19;font-size:23px;letter-spacing:-1px}
@@ -54,12 +55,22 @@ dialog::backdrop{background:#070611db}
 #history article>a{margin-top:12px;background:#30234e}
 @media(max-width:500px){main{padding:14px}form,article{padding:14px}form{gap:4px}.clips{grid-template-columns:1fr}#source{max-width:65%}input,textarea,select{font-size:16px}h1{font-size:32px}}
 </style>
-<main><header><b><i>◢◤</i> Cutvion <small>1.0</small></b><button class="tiny" id="lang">EN</button></header>
+<main><header><b><i>◢◤</i> Cutvion <small>1.1</small></b><button class="tiny" id="lang">EN</button></header>
 <h1 data-en="Stream to clips">Из стрима в клипы</h1>
 <div class="row"><small id="server"></small><button class="tiny" id="jump" data-en="My clips ↓">Мои клипы ↓</button></div>
+<details class="box" id="tt"><summary>TikTok · <span id="ttBadge" data-en="Connect account">Подключить аккаунт</span></summary>
+<p id="ttText" role="status"></p><div id="ttActions"></div>
+<div id="ttSetup" hidden>
+<p data-en="Register a Web app with Login Kit and Content Posting API (video.upload). Add this exact redirect URI.">Зарегистрируй веб-приложение с Login Kit и Content Posting API (video.upload). В поле Redirect URI вставь этот адрес.</p>
+<input id="ttUri" aria-label="Redirect URI" readonly style="width:100%" onclick="this.select()">
+<p data-en="Add the app client key and secret as Codespaces secrets CUTVION_TIKTOK_KEY and CUTVION_TIKTOK_SECRET for Cutvion. Restart the Codespace. Never paste passwords or tokens into chat.">Добавь Client key и Client secret в секреты Codespaces для Cutvion под именами CUTVION_TIKTOK_KEY и CUTVION_TIKTOK_SECRET. Перезапусти Codespace. Пароль и ключи в чат не отправляй.</p>
+<a target="_blank" rel="noopener noreferrer" href="https://developers.tiktok.com/apps/">TikTok for Developers ↗</a>
+<a target="_blank" rel="noopener noreferrer" href="https://github.com/settings/codespaces">GitHub Codespaces ↗</a></div>
+</details>
 <form id="editor"><div style="min-width:0">
 <label class="row"><span data-en="Source">Источник</span><select id="source">
 <option value="local" data-en="File or direct link">Файл или прямая ссылка</option>
+<option value="drive" data-en="Google Drive">Google Диск</option>
 <option value="youtube">YouTube</option>
 <option value="twitch">Twitch</option>
 <option value="anime" data-en="Anime · Russian">Аниме · RU</option>
@@ -74,6 +85,8 @@ dialog::backdrop{background:#070611db}
 <small data-en="Tap Share → Copy link. Videos, Shorts and archived streams only. Use public videos you may edit.">Нажми «Поделиться» → «Копировать ссылку». Подойдут открытые ролики, Shorts и записи стримов, которые можно монтировать.</small>
 <p data-en="YouTube may block server downloads. If that happens, use your original video.">YouTube может запросить проверку и заблокировать загрузку с сервера. В этом случае выбери исходник с телефона.</p>
 </div>
+<div id="driveHelp" hidden><label for="link" data-en="Google Drive video link">Ссылка на видео с Google Диска</label>
+<small data-en="Share one downloadable video accessible without login. Up to 200 MiB and 60 min. Auto and series use the entire file.">Скопируй ссылку на один видеофайл, доступный для скачивания без входа. До 200 МиБ и 60 минут. В автоматическом режиме и для серии используется весь файл.</small></div>
 <label id="otherLabel" for="link" data-en="Link to a recording, clip or episode">Ссылка на запись, клип или серию</label>
 <input id="link" type="url" style="width:100%" placeholder="https://www.twitch.tv/videos/…" maxlength="2048" disabled>
 <p id="providers">Twitch · VK Видео · RUTUBE · Bilibili.tv · ADN</p>
@@ -217,11 +230,12 @@ $('link').oninput=()=>{
  }
 }
 function sync(){
- const yt=youtube()
+ const yt=youtube(), drive=$('source').value==='drive'
+ $('driveHelp').hidden=!drive
  showServices($('source').value)
- for(const k of ['otherLabel','providers','otherHelp'])$(k).hidden=yt
+ for(const k of ['otherLabel','providers','otherHelp'])$(k).hidden=yt||drive
  $('ytHelp').hidden=$('ytStatus').hidden=!yt
- $('link').placeholder=yt?'https://youtu.be/…':$('source').value==='twitch'?'https://www.twitch.tv/videos/…':'https://rutube.ru/video/…'
+ $('link').placeholder=drive?'https://drive.google.com/file/d/…/view':yt?'https://youtu.be/…':$('source').value==='twitch'?'https://www.twitch.tv/videos/…':'https://rutube.ru/video/…'
  const remote=online(), auto=$('mode').value==='auto'
  $('online').hidden=!remote;$('local').hidden=remote
  $('link').required=remote;$('link').disabled=!remote
@@ -229,7 +243,8 @@ function sync(){
  const series=$('mode').value==='series'
  $('seriesInfo').hidden=!series;$('lengthBlock').hidden=series
  $('auto').hidden=!auto;$('manual').hidden=auto||series||remote
- $('start').disabled=auto||series||remote;$('spanLabel').hidden=!auto&&!series
+ $('start').disabled=auto||series||remote;$('spanLabel').hidden=drive||(!auto&&!series)
+ $('offset').parentElement.hidden=drive&&(auto||series)
 }
 const memory={}
 let previous='local'
@@ -261,11 +276,12 @@ $('editor').onsubmit=async e=>{
  if(remote&&!youtube()){
   let host=''
   try{host=new URL($('link').value).hostname.replace(/^(www|m)\./,'')}catch{}
+  if($('source').value==='drive'&&host!=='drive.google.com')return msg(t('Вставь ссылку на файл с Google Диска.','Paste a Google Drive file URL.'))
   if($('source').value==='twitch'&&!['clips.twitch.tv','twitch.tv'].includes(host))return msg(t('Вставь ссылку Twitch на клип или запись.','Paste a Twitch clip or VOD URL.'))
   if(host==='kinopoisk.ru')return msg(t('Кинопоиск доступен только для поиска. Загрузи файл с разрешением на монтаж.','Catalog only. Upload an authorized file.'))
  }
  if(youtube()&&!youtubeInfo($('link').value))return msg(badLink)
- const parts=$('offset').value.trim().split(':')
+ const parts=$('offset').parentElement.hidden?['0']:$('offset').value.trim().split(':')
  if(remote&&(parts.length>3||parts.some((v,i)=>!/^\d+$/.test(v)||(i>0&&+v>=60))))return msg(t('Укажи время, например 01:05:20','Use a time like 01:05:20'))
  busy=true;const btn=document.querySelector('.primary');btn.disabled=true
  let p=new URLSearchParams({count:$('count').value,duration:$('duration').value,captions:$('cc').checked})
@@ -291,6 +307,7 @@ $('editor').onsubmit=async e=>{
  }
  const r=await fetch(endpoint+p,{method:'POST',headers:requestHeaders,body})
  if(r.status===422&&(await r.clone().json()).detail==='background')return msg(t('Проверь ZIP и лимиты. Нужны видео MP4, MOV, WebM или MKV.','Check ZIP and limits. Include MP4, MOV, WebM or MKV.'))
+ if($('source').value==='drive'&&[400,422].includes(r.status))return msg(t('Нужна ссылка на один видеофайл Google Диска. Проверь время начала.','Use a single Drive video file link and check the start time.'))
  if(remote&&[400,422].includes(r.status))return msg(t('Проверь время и ссылку на отдельное видео Twitch, VK, RUTUBE, Bilibili, ADN или YouTube.','Check time and single video URL on Twitch, VK, RUTUBE, Bilibili, ADN or YouTube.'))
  if(r.status===507)return msg(t('На сервере осталось меньше 2 ГБ. Скачай готовые серии и освободи место.','Less than 2 GB free. Save your results and free up space.'))
  if(r.status===413)return msg(t('Слишком большой файл. Выбери видео до 200 МиБ.','Choose a file up to 200 MiB.'))
@@ -299,7 +316,11 @@ $('editor').onsubmit=async e=>{
  catch(err){msg(t('Ошибка загрузки. ','Upload failed. ')+err.message)}
  finally{busy=false;btn.disabled=false}
 }
-const errors={cancelled:t('Остановлено','Stopped'),bounds:t('Начало за пределами видео','Start time is outside the video'),ytFailed:t('YouTube не отдал видео. Проверь время и доступ без входа. Если ролик твой, загрузи исходный файл.','YouTube import failed. Check start time and public access or upload your own file.'),space:t('Мало места на диске','Low disk space'),
+const errors={
+ driveAccess:t('Google Диск не отдал файл. Проверь скачивание без входа, лимит Google и доступ по ссылке. Можно выбрать файл с телефона.','Check Drive permissions, quota and public download or choose a file.'),
+ driveSize:t('Файл на Диске больше 200 МиБ.','Drive file exceeds 200 MiB.'),
+ driveTimeout:t('Диск не успел передать видео. Попробуй снова.','Drive timed out. Please retry.'),
+ cancelled:t('Остановлено','Stopped'),bounds:t('Начало за пределами видео','Start time is outside the video'),ytFailed:t('YouTube не отдал видео. Проверь время и доступ без входа. Если ролик твой, загрузи исходный файл.','YouTube import failed. Check start time and public access or upload your own file.'),space:t('Мало места на диске','Low disk space'),
  language:t('Не удалось подтвердить русскую речь. Выбери участок с диалогом.','Russian speech not confirmed. Choose a section with dialogue.'),
  model:t('Whisper недоступен. Проверь загрузку модели.','Whisper unavailable. Check model download.'),
  silent:t('Нет распознанной речи. Попробуй другое время начала.','No speech detected. Try a different start time.'),
@@ -326,7 +347,7 @@ async function refresh(){
  if(!finished)article.innerHTML+='<progress max="100" value="'+j.progress+'"></progress>'
  if(j.warning)article.innerHTML+='<p>'+ (j.warning==='model'?t('Whisper недоступен. Без субтитров.','Whisper unavailable. No captions.'):t('Речь не найдена.','No speech detected.'))+'</p>'
  jobTools(article,j,finished)
- if(j.reason==='unavailable'){
+ if(j.reason==='unavailable'||j.reason?.startsWith('drive')){
   const upload=document.createElement('button')
   upload.textContent=t('Выбрать файл с устройства','Choose a file instead')
   upload.type='button';upload.onclick=useOriginal

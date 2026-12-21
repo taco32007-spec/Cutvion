@@ -1,12 +1,13 @@
 """Optional, explicit private transfers. No credentials in forms, SQLite or job logs."""
 import os
+import ttlogin
 from urllib.parse import urlsplit
 
 
 def enabled():
     return [k for k,ok in {
         'youtube':os.getenv('CUTVION_YOUTUBE_TOKEN'),
-        'tiktok':os.getenv('CUTVION_TIKTOK_TOKEN'),
+        'tiktok':ttlogin.active() or os.getenv('CUTVION_TIKTOK_TOKEN'),
         'telegram':os.getenv('CUTVION_BOT_TOKEN') and os.getenv('CUTVION_CHAT_ID','').isdigit()
     }.items() if ok]
 
@@ -32,7 +33,8 @@ def transfer(client,kind,file,post):
             if not r.raise_for_status().json()['ok']:
                 raise ValueError('delivery failed')
             return
-        auth={'Authorization':'Bearer '+os.environ['CUTVION_'+kind.upper()+'_TOKEN']}
+        token=ttlogin.access() if kind=='tiktok' else os.environ['CUTVION_YOUTUBE_TOKEN']
+        auth={'Authorization':'Bearer '+token}
         if kind=='youtube':
             post=post.replace('<','').replace('>','').strip() or 'Cutvion'
             r=client.post('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status&notifySubscribers=false',

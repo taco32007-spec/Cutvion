@@ -21,8 +21,11 @@ import backgrounds
 import zipfile
 import sources
 import delivery
+import drive
+import ttlogin
 
 app = FastAPI(docs_url=None, redoc_url=None)
+app.include_router(ttlogin.router)
 pool = ThreadPoolExecutor(max_workers=1)
 root = Path(os.environ.get('CUTVION_HOME',Path.home()/'.cutvion'))
 root.mkdir(mode=0o700, exist_ok=True)
@@ -76,7 +79,15 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
         if url:
             save('importing', 3)
             try:
-                sources.download(path,url,offset,span)
+                if job.get('provider')=='Google Drive':
+                    drive.download(path,url,sources.LIMIT)
+                    start=offset if start is not None else None
+                    offset=0
+                else:
+                    sources.download(path,url,offset,span)
+            except drive.DriveError as exc:
+                job['reason']=str(exc)
+                return save('error',0)
             except Exception:
                 job['reason']='unavailable'
                 return save('error',0)
@@ -163,7 +174,7 @@ def desk():
 
 @app.get('/health')
 def health():
-    return {'transfers':delivery.enabled(),'version':'1.0','freeMB':shutil.disk_usage(root).free//1024**2,
+    return {'transfers':delivery.enabled(),'version':'1.1','freeMB':shutil.disk_usage(root).free//1024**2,
             'media':all(shutil.which(x) is not None for x in ('ffmpeg','ffprobe'))}
 
 

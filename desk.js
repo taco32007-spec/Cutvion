@@ -11,9 +11,9 @@ function action(text,onclick){
  return btn
 }
 function showServices(kind){
- $('channels').hidden=kind==='local'
+ $('channels').hidden=['local','drive'].includes(kind)
  const box=$('services');box.replaceChildren();$('copyNotice').textContent=''
- if(kind==='local')return
+ if(['local','drive'].includes(kind))return
  const catalogs={
   youtube:[
    ['YouTube Studio','https://studio.youtube.com/'],
@@ -43,6 +43,7 @@ function showServices(kind){
  box.append(element('p',t('Ссылку вставляешь сам. Проверь условия стороннего сайта.','Paste the link yourself. Check third-party terms.')))
 }
 function initDesk(){
+ setupTikTok()
  $('jump').onclick=()=>$('planner').scrollIntoView({behavior:'smooth'})
  $('copySource').onclick=async()=>{
   const input=$('link')
@@ -215,4 +216,44 @@ function transferControls(card,id,copy,result){
   })
   card.append(button)
  }
+}
+
+async function setupTikTok(){
+ const status=$('ttText'),actions=$('ttActions')
+ const answer=new URLSearchParams(location.search).get('tiktok')
+ if(answer){$('tt').open=true;window.history.replaceState(null,'','/')}
+ const call=async path=>{
+  const r=await fetch('/auth/tiktok/'+path,{method:path==='status'?'GET':'POST',headers:{'X-Cutvion':'1'},cache:'no-store'})
+  if(!r.ok)throw Error()
+  return r.json()
+ }
+ try{
+  const data=await call('status')
+  const ready=data.ready&&data.callback===location.origin+'/auth/tiktok/callback'
+  $('ttUri').value=data.callback||location.origin+'/auth/tiktok/callback'
+  if(data.connected){
+   $('ttBadge').textContent=t('Подключено','Connected')
+   status.textContent=t('Клипы отправляются во входящие TikTok только после подтверждения. Публикация в приложении.','Confirm each transfer, then publish from your TikTok inbox.')
+   actions.append(action(t('Отключить TikTok','Disconnect TikTok'),async()=>{
+    if(!confirm(t('Отключить аккаунт от Cutvion?','Disconnect TikTok?')))return
+    try{
+     const r=await call('disconnect')
+     if(!r.revoked)alert(t('Доступ удалён в Cutvion. Проверь разрешения в TikTok.','Local access removed. Check permissions in TikTok.'))
+     location.reload()
+    }catch{status.textContent=t('Не удалось отключить','Disconnect failed')}
+   }))
+  }else if(data.manual){
+   $('ttBadge').textContent=t('Задан токен','Token configured')
+   status.textContent=t('Используется токен сервера. Для смены аккаунта убери CUTVION_TIKTOK_TOKEN.','Remove CUTVION_TIKTOK_TOKEN to switch accounts.')
+  }else if(!ready){
+   $('ttBadge').textContent=t('Нужна настройка','Setup required')
+   status.textContent=t('Сначала нужны ключи приложения TikTok. До подключения можно отправить MP4 через «Поделиться».','App keys required. You can still share MP4 files.')
+   $('ttSetup').hidden=false
+  }else{
+   status.textContent=answer==='failed'?t('Доступ не получен. Проверь разрешение video.upload и повтори вход.','Authorization failed. Check video.upload and retry.'):t('Вход на сайте TikTok. Разреши отправку видео во входящие.','Authorize inbox uploads on TikTok.')
+   actions.append(action(t('Войти через TikTok','Sign in with TikTok'),async()=>{
+    try{location.assign((await call('start')).url)}catch{status.textContent=t('Не удалось открыть TikTok','Cannot start login')}
+   }))
+  }
+ }catch{status.textContent=t('Проверь соединение и обнови страницу','Refresh to check connection')}
 }

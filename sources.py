@@ -20,6 +20,9 @@ def canonical(raw):
     path=u.path.rstrip('/')
     if u.scheme!='https':
         raise ValueError
+    if host=='drive.google.com':
+        import drive
+        return drive.canonical(u)
     if host in ('twitch.tv','m.twitch.tv'):
         if re.fullmatch(r'/videos/[0-9]+',path):
             return 'Twitch', 'https://www.twitch.tv'+path
