@@ -1,5 +1,6 @@
 """Media operations. Run in a private working directory per job."""
 import array
+import html
 import numpy as np
 import json
 import math
@@ -109,7 +110,19 @@ def stamp(t):
     return f'{m//60:02}:{m%60:02}:{ms//1000:02},{ms%1000:03}'
 
 
-def render(folder, name, start, length, words, split=False):
+def highlight(text):
+    tokens=text.upper().split()
+    if not tokens:
+        return ''
+    idx=max(range(len(tokens)),key=lambda i:(any(c.isdigit() for c in tokens[i]),len(tokens[i])))
+    color='#FF5151' if '!' in text else '#FFD04A'
+    tokens=[html.escape(w,quote=False) for w in tokens]
+    if len(tokens[idx])>=4 or '!' in text or any(c.isdigit() for c in text):
+        tokens[idx]=f'<font color="{color}">{tokens[idx]}</font>'
+    return ' '.join(tokens)
+
+
+def render(folder, name, start, length, words, split=False, playlist=None):
     lines = []
     for a, b, line in words:
         a, b = max(0, a-start), min(length, b-start)
@@ -117,6 +130,8 @@ def render(folder, name, start, length, words, split=False):
             continue
         chunks = textwrap.wrap(line, 23 if split else 36)
         for i, part in enumerate(chunks):
+            if split:
+                part=highlight(part)
             step = (b-a)/len(chunks)
             lines.append(f'{len(lines)+1}\n{stamp(a+i*step)} --> {stamp(a+(i+1)*step)}\n{part}\n\n')
     vf = ('split[bg][fg];[bg]scale=180:320:force_original_aspect_ratio=increase,'
@@ -125,20 +140,26 @@ def render(folder, name, start, length, words, split=False):
           '[b][f]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30')
     extra=[]
     if split:
-        extra=['-stream_loop','-1',*INPUT,'-i','bottom']
-        vf=('[0:V:0]split[bg][fg];[bg]scale=180:176:force_original_aspect_ratio=increase,'
-            'crop=180:176,boxblur=9:2,eq=brightness=-0.2,scale=720:704[b];'
-            '[fg]scale=720:704:force_original_aspect_ratio=decrease:force_divisible_by=2[f];'
+        panels=[]
+        for i,(filename,seconds) in enumerate(playlist or [('bottom',length)],1):
+            extra.extend([*INPUT,'-threads','1','-t',str(seconds),'-i',filename])
+            panels.append(f'[{i}:V:0]setpts=PTS-STARTPTS,fps=30,'
+                          'scale=720:640:force_original_aspect_ratio=increase,crop=720:640,'
+                          f'format=yuv420p,setsar=1[panel{i}]')
+        inputs=''.join(f'[panel{i+1}]' for i in range(len(panels)))
+        vf=('[0:V:0]split[bg][fg];[bg]scale=180:160:force_original_aspect_ratio=increase,'
+            'crop=180:160,boxblur=9:2,eq=brightness=-0.16,scale=720:640[b];'
+            '[fg]scale=720:640:force_original_aspect_ratio=decrease:force_divisible_by=2[f];'
             '[b][f]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30,setpts=PTS-STARTPTS[top];'
-            '[1:V:0]scale=720:576:force_original_aspect_ratio=increase,crop=720:576,'
-            'setsar=1,fps=30,setpts=PTS-STARTPTS[low];'
-            '[top][low]vstack=shortest=1,drawbox=x=0:y=701:w=iw:h=6:color=0x9c73ff:t=fill')
+            +';'.join(panels)+';'+inputs+f'concat=n={len(panels)}:v=1:a=0,'
+            'fps=30,tpad=stop_mode=clone:stop_duration=0.5[low];'
+            '[top][low]vstack=shortest=1')
     if lines:
         (folder/'captions.srt').write_text(''.join(lines), encoding='utf8')
         vf += ",subtitles=captions.srt:force_style='FontName=DejaVu Sans,FontSize=14,Bold=1,Outline=1,MarginV=45,MarginL=8,MarginR=8'"
         if split:
             vf=vf.split(',subtitles=')[0]+(",subtitles=captions.srt:force_style='FontName=DejaVu Sans,"
-                "FontSize=17,Bold=1,Outline=2,Shadow=1,Alignment=2,MarginV=119,MarginL=8,MarginR=8'")
+                "FontSize=12,Bold=1,Outline=1,Shadow=1,Alignment=2,MarginV=172,MarginL=8,MarginR=8'")
     mapping=['-filter_complex_threads','2','-filter_complex',vf+'[out]','-map','[out]'] if split else ['-map','0:V:0','-vf',vf]
     run('ffmpeg', '-v', 'error', '-y', '-filter_threads', '2', '-ss', str(start),
         *INPUT, '-i', 'source', *extra, '-t', str(length), *mapping, '-map', '0:a:0?',

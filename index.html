@@ -47,8 +47,12 @@ input[type=range],progress{width:100%;accent-color:#b593ff}input[type=checkbox]{
 <div>
 <label class="row"><span data-en="Layout">Формат</span><select id="layout"><option value="split" data-en="Split screen">СДВГ · два видео</option><option value="single" data-en="Single video">Обычный</option></select></label>
 <div id="panels">
-<label class="row"><span data-en="Bottom">Снизу</span><select id="style"><option value="rings" data-en="Fire rings">Огненные кольца</option><option value="waves" data-en="Bead waves">Волна шариков</option><option value="custom" data-en="Upload video">Своё видео</option></select></label>
-<input id="bottom" type="file" accept="video/*,.webm,.mkv" hidden>
+<label class="row"><span data-en="Bottom">Снизу</span><select id="style"><option value="rings" data-en="Fire rings">Огненные кольца</option><option value="waves" data-en="Bead waves">Волна шариков</option><option value="custom" data-en="Videos / ZIP">Видео или ZIP</option></select></label>
+<input id="bottom" type="file" multiple accept="video/*,.webm,.mkv,.zip,application/zip" hidden>
+<small id="uploadHint" data-en="Up to 12 videos · 200 MiB total unpacked. Identical files are skipped.">До 12 видео, суммарно до 200 МиБ после распаковки. Дубли пропускаются.</small>
+<label class="row"><span data-en="Switch after">Менять через</span><select id="interval">
+<option value="5" data-en="5 s">5 сек.</option><option value="10" selected data-en="10 s">10 сек.</option><option value="15" data-en="15 s">15 сек.</option><option id="full" value="0" data-en="End of file">До конца</option></select></label>
+<small data-en="When the files run out, generated animations take over.">Если файлов не хватит, дальше пойдут встроенные анимации.</small>
 <label><input id="russian" type="checkbox" checked> <span data-en="Require Russian speech">Только русская озвучка</span></label>
 <small data-en="Audio comes from the top video. Speech detection does not translate audio.">Звук берётся сверху. Проверяем язык речи, без перевода и переозвучки.</small>
 </div>
@@ -88,6 +92,8 @@ const splitMode=()=>$('layout').value==='split'
 function panels(){
  const custom=splitMode()&&$('style').value==='custom'
  $('panels').hidden=!splitMode();$('bottom').hidden=!custom
+ $('uploadHint').hidden=!custom;$('full').disabled=!custom
+ if(!custom&&$('interval').value==='0')$('interval').value='10'
  $('bottom').required=custom;$('bottom').disabled=!custom
 }
 $('layout').onchange=()=>{panels();$('cc').checked=splitMode()}
@@ -122,14 +128,16 @@ $('editor').onsubmit=async e=>{
  let requestHeaders=remote?{...headers,'Content-Type':'application/json'}:headers
  if(splitMode()){
   endpoint='/split?';body=new FormData();requestHeaders=headers
-  p.set('style',$('style').value);p.set('russian',$('russian').checked)
+  p.set('interval',$('interval').value);p.set('style',$('style').value);p.set('russian',$('russian').checked)
   if(remote)body.append('url',$('link').value);else body.append('video',video)
   if($('style').value==='custom'){
-   const bg=$('bottom').files[0];if(!bg||bg.size>209715200)return msg('Max 200 MB')
-   body.append('bottom',bg)
+   const files=Array.from($('bottom').files)
+   if(files.length>12||files.reduce((n,f)=>n+f.size,0)>209715200)return msg(t('До 12 файлов и 200 МиБ','Max 12 files and 200 MiB'))
+   for(const bg of files)body.append('bottom',bg)
   }
  }
  const r=await fetch(endpoint+p,{method:'POST',headers:requestHeaders,body})
+ if(r.status===422&&(await r.clone().json()).detail==='background')return msg(t('Проверь ZIP и лимиты. Нужны видео MP4, MOV, WebM или MKV.','Check ZIP and limits. Include MP4, MOV, WebM or MKV.'))
  if(remote&&[400,422].includes(r.status))return msg(t('Проверь время и ссылку на отдельное видео Twitch, RUTUBE, Bilibili, ADN или YouTube.','Check time and single video URL on Twitch, RUTUBE, Bilibili, ADN or YouTube.'))
  if(!r.ok)throw Error(r.status)
  msg('');await refresh();$('history').scrollIntoView({behavior:'smooth'})}

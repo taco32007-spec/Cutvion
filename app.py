@@ -9,7 +9,8 @@ from pathlib import Path
 from fastapi import Form, UploadFile, Body, FastAPI, Request, HTTPException
 from fastapi.responses import FileResponse
 import engine
-import loops
+import backgrounds
+import zipfile
 import sources
 
 app = FastAPI(docs_url=None, redoc_url=None)
@@ -30,11 +31,13 @@ for key, data in sql('SELECT id,data FROM jobs'):
     if old['stage'] not in ('done','error'):
         old['stage'] = 'error'
         sql('UPDATE jobs SET data=? WHERE id=?', (json.dumps(old),key))
+    for stale in (root/key).glob('panel-*'):
+        stale.unlink(missing_ok=True)
     for tmp in ('source','bottom','audio.mkv','captions.srt'):
         (root/key/tmp).unlink(missing_ok=True)
 
 
-def process(job, start, duration, count, captions, url=None, offset=0, span=180, style=None, russian=False):
+def process(job, start, duration, count, captions, url=None, offset=0, span=180, style=None, russian=False, interval=10):
     path = root/job['id']
 
     def save(stage, progress):
@@ -50,12 +53,6 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
                 job['reason']='unavailable'
                 return save('error',0)
         save('probe', 5)
-        if style=='custom':
-            try:
-                engine.inspect_video(path,'bottom')
-            except Exception:
-                job['reason']='background'
-                return save('error',0)
         if russian:
             engine.select_russian(path)
         total, audio = engine.inspect_video(path)
@@ -84,19 +81,26 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
             starts = engine.highlights(volume, words, total, duration, count)
         else:
             starts = [start]
-        if style and style!='custom':
+        playlist=[]
+        if style:
             save('background',45)
-            loops.generate(path,style)
+            try:
+                playlist=backgrounds.prepare(path,style,duration,interval)
+            except Exception:
+                job['reason']='background'
+                return save('error',0)
         for i, t in enumerate(starts):
             save('render', 50+int(i*48/len(starts)))
             name = f'{i}.mp4'
-            sub = engine.render(path, name, t, duration, words if captions else [],bool(style))
+            sub = engine.render(path, name, t, duration, words if captions else [],bool(style),playlist)
             job['clips'].append(dict(start=round(offset+t,2), duration=round(duration,2), sub=sub))
         save('done', 100)
     except Exception as exc:
         print(type(exc).__name__, getattr(exc,'stderr',b'')[:500], flush=True)
         save('error', 0)
     finally:
+        for panel in path.glob('panel-*'):
+            panel.unlink(missing_ok=True)
         for tmp in ('source','bottom','audio.mkv','captions.srt'):
             (path/tmp).unlink(missing_ok=True)
 
@@ -158,10 +162,10 @@ def split_video(request: Request, style: str, duration: int=30, count: int=3,
                 captions: bool=True, russian: bool=True, start: float | None=None,
                 offset: int=0, span: int=180, manual: bool=False,
                 url: str=Form('',max_length=2048), video: UploadFile | None=None,
-                bottom: UploadFile | None=None):
+                bottom: list[UploadFile] | None=None, interval: int=10):
     if request.headers.get('x-cutvion')!='1':
         raise HTTPException(403)
-    if not (style in ('rings','waves','custom') and 15<=duration<=90 and 1<=count<=5
+    if not (interval in (0,5,10,15) and style in ('rings','waves','custom') and 15<=duration<=90 and 1<=count<=5
             and 0<=offset<=604800 and span in (90,180,300) and bool(url)!=bool(video)
             and (style=='custom')==bool(bottom)):
         raise HTTPException(400)
@@ -183,17 +187,21 @@ def split_video(request: Request, style: str, duration: int=30, count: int=3,
     path=root/key
     path.mkdir()
     try:
-        for item,filename in ((video,'source'),(bottom,'bottom')):
-            if item is not None:
-                if not item.size or item.size>sources.LIMIT:
-                    raise HTTPException(413)
-                with (path/filename).open('wb') as out:
-                    shutil.copyfileobj(item.file,out)
+        if video:
+            if not video.size or video.size>sources.LIMIT:
+                raise HTTPException(413)
+            with (path/'source').open('wb') as out:
+                shutil.copyfileobj(video.file,out)
+        if bottom:
+            try:
+                job['unique']=backgrounds.collect(path,bottom)
+            except (ValueError,RuntimeError,zipfile.BadZipFile,EOFError) as exc:
+                raise HTTPException(422,'background') from exc
         sql('INSERT INTO jobs VALUES (?,?)',(key,json.dumps(job)))
     except Exception:
         shutil.rmtree(path,ignore_errors=True)
         raise
-    pool.submit(process,job,start,duration,count,captions,clean,offset,span,style,russian)
+    pool.submit(process,job,start,duration,count,captions,clean,offset,span,style,russian,interval)
     return {'id':key}
 
 
