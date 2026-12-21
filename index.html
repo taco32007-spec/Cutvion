@@ -17,8 +17,24 @@ input[type=range],progress{width:100%;accent-color:#b593ff}input[type=checkbox]{
 #channels a{display:inline-block;width:auto;font-size:14px;padding:7px 12px;background:#30234e;margin:4px 3px 4px 0}
 #panels{padding:10px 14px;border:1px solid #554177;border-radius:16px;background:#201931}
 #style{max-width:66%}
+.box{padding:10px 12px;border:1px solid #443853;border-radius:14px;margin:12px 0}
+.box summary{margin:0;font-weight:600}
+input[type=color]{height:40px;padding:3px}
+textarea{width:100%;min-height:110px;border:1px solid #524366;border-radius:10px;background:#100d19;color:white;padding:10px;font:inherit;box-sizing:border-box}
+.clips>div{min-width:0}
+.clips{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+dialog{width:min(95vw,700px);background:#16131f;border:1px solid #564c6d;border-radius:20px;max-height:92dvh;overflow:auto;color:white}
+dialog::backdrop{background:#070611db}
+#screen{position:relative;width:min(100%,25vh);margin:8px auto;aspect-ratio:9/16}
+#screen video{height:100%;margin:0;display:block}
+#overlay{position:absolute;text-align:center;width:100%;left:0;pointer-events:none;color:white;text-shadow:0 1px 3px black,1px 0 2px black;font-weight:900;line-height:1.15}
+#lines{max-height:24vh;overflow:auto}
+.cue{display:grid;grid-template-columns:68px 68px minmax(0,1fr);gap:4px;margin:5px 0}
+.cue input{min-width:0;padding:6px;font-size:16px}
+#templates button,#bank button,.clips button,dialog button{margin:4px 4px 4px 0;overflow-wrap:anywhere}
+#bank label{overflow-wrap:anywhere}
 </style>
-<main><header><b><i>◢◤</i> Cutvion</b><button class="tiny" id="lang">EN</button></header>
+<main><header><b><i>◢◤</i> Cutvion <small>0.5 α</small></b><button class="tiny" id="lang">EN</button></header>
 <h1 data-en="Stream to clips">Из стрима в клипы</h1>
 <p>Turn streams into viral moments.</p>
 <details id="channels"><summary data-en="Find Russian-dubbed anime">Где найти аниме с русской озвучкой</summary>
@@ -48,6 +64,7 @@ input[type=range],progress{width:100%;accent-color:#b593ff}input[type=checkbox]{
 <label class="row"><span data-en="Layout">Формат</span><select id="layout"><option value="split" data-en="Split screen">СДВГ · два видео</option><option value="single" data-en="Single video">Обычный</option></select></label>
 <div id="panels">
 <label class="row"><span data-en="Bottom">Снизу</span><select id="style"><option value="rings" data-en="Fire rings">Огненные кольца</option><option value="waves" data-en="Bead waves">Волна шариков</option><option value="custom" data-en="Videos / ZIP">Видео или ZIP</option></select></label>
+<details id="library" class="box"><summary data-en="My backgrounds">Мои фоны</summary><small data-en="Saved on this device. Choose files below then save.">Выбери файлы под этим блоком и сохрани их в браузере на этом устройстве.</small><div id="bank"></div><button id="keep" class="tiny" type="button" data-en="Save selected files">Сохранить выбранные файлы</button><small id="bankMsg"></small></details>
 <input id="bottom" type="file" multiple accept="video/*,.webm,.mkv,.zip,application/zip" hidden>
 <small id="uploadHint" data-en="Up to 12 videos · 200 MiB total unpacked. Identical files are skipped.">До 12 видео, суммарно до 200 МиБ после распаковки. Дубли пропускаются.</small>
 <label class="row"><span data-en="Switch after">Менять через</span><select id="interval">
@@ -56,14 +73,37 @@ input[type=range],progress{width:100%;accent-color:#b593ff}input[type=checkbox]{
 <label><input id="russian" type="checkbox" checked> <span data-en="Require Russian speech">Только русская озвучка</span></label>
 <small data-en="Audio comes from the top video. Speech detection does not translate audio.">Звук берётся сверху. Проверяем язык речи, без перевода и переозвучки.</small>
 </div>
-<label class="row"><span data-en="Selection">Выбор момента</span><select id="mode"><option value="auto" data-en="Automatic">Автоматически</option><option value="manual" data-en="Manual">Вручную</option></select></label>
+<label class="row"><span data-en="Selection">Выбор момента</span><select id="mode"><option value="series" data-en="Series · ~1 min">Серия · ~1 мин</option><option selected value="auto" data-en="Automatic">Автоматически</option><option value="manual" data-en="Manual">Вручную</option></select></label>
 <div id="auto"><label class="row"><span data-en="Up to">Максимум клипов</span><select id="count"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label></div>
 <div id="manual" hidden><label class="row"><span data-en="Start in seconds">Начало, сек.</span><input id="start" type="number" value="0" min="0" step="0.01" style="width:115px"></label><button class="tiny" type="button" id="here" data-en="Use player position">Взять время из плеера</button></div>
-<label class="row"><span data-en="Length in seconds">Длительность, сек.</span><b id="num">30</b></label><input id="duration" type="range" min="15" max="90" value="30">
+<div id="lengthBlock"><label class="row"><span data-en="Length in seconds">Длительность, сек.</span><b id="num">30</b></label><input id="duration" type="range" min="15" max="90" value="30"></div><p id="seriesInfo" hidden data-en="Split the whole upload or imported section in order.">Весь файл или выбранный участок по ссылке будет разбит на последовательные части.</p>
 <label><input id="cc" type="checkbox" checked> <span data-en="Speech analysis & captions">Автосубтитры</span></label>
 <small data-en="Audio peaks by default. Whisper downloads on first use.">Для проверки речи и субтитров при первом запуске загрузится Whisper.</small>
+<details class="box"><summary data-en="Auto editing">Автомонтаж</summary>
+<label><input type="checkbox" id="hook"> <span data-en="Open with an expressive line">Хук из яркой реплики</span></label>
+<label><input type="checkbox" id="trim"> <span data-en="Shorten silent pauses over 1 s">Сократить тишину от секунды</span></label>
+<label><input type="checkbox" id="smart" checked> <span data-en="End at a sentence boundary">Завершать на границе фразы</span></label>
+<small data-en="Manual cuts keep their boundaries.">В ручном режиме границы задаёшь ты.</small></details>
+<details class="box"><summary data-en="Style & templates">Оформление и шаблоны</summary>
+<label class="row"><span data-en="Top / bottom">Верх / низ</span><select id="ratio"><option value="512">40 / 60</option><option value="640" selected>50 / 50</option><option value="768">60 / 40</option></select></label>
+<label class="row"><span data-en="Accent">Акцент</span><input id="accent" type="color" value="#ffd04a"></label>
+<label><span data-en="Text size">Размер текста</span><input id="size" type="range" min="8" max="20" value="12"></label>
+<label><span data-en="Caption height">Высота субтитров</span><input id="position" type="range" min="15" max="235" value="172"></label>
+<input id="preset" placeholder="Название шаблона" maxlength="40"><button type="button" class="tiny" id="storeStyle" data-en="Save">Сохранить</button>
+<div id="templates"></div></details>
 <p><button class="primary" data-en="Create clips  ↗">Создать клипы  ↗</button></p><small>9:16 · 720 × 1280 · MP4</small></div></form>
 <p id="msg" role="status"></p><h2 data-en="History">История</h2><section id="history"></section></main>
+<dialog id="editBox">
+<div class="row"><b data-en="Clip editor">Редактор клипа</b><button id="closeEdit">✕</button></div>
+<div id="screen"><video controls playsinline id="player"></video><div id="overlay"></div></div>
+<small data-en="Approximate preview · start, end in seconds and text. Empty text removes a cue.">Предпросмотр приблизительный. Начало и конец в секундах. Сотри текст, чтобы убрать фразу.</small>
+<div id="lines"></div>
+<button id="addLine" data-en="+ At playhead">+ В позиции плеера</button>
+<button id="export" data-en="Export MP4">Экспорт MP4</button>
+<div id="editMsg"></div>
+<label data-en="Cover title">Заголовок обложки</label><input id="titleText" maxlength="55">
+<button id="cover" data-en="Cover from frame">Обложка из кадра</button><div id="resultLink"></div>
+</dialog>
 <script>
 const $=id=>document.getElementById(id), en=localStorage.lang==='en', t=(ru,eng)=>en?eng:ru
 if(en){document.documentElement.lang='en';document.querySelectorAll('[data-en]').forEach(x=>x.textContent=x.dataset.en);$('lang').textContent='RU'}
@@ -94,7 +134,7 @@ function panels(){
  $('panels').hidden=!splitMode();$('bottom').hidden=!custom
  $('uploadHint').hidden=!custom;$('full').disabled=!custom
  if(!custom&&$('interval').value==='0')$('interval').value='10'
- $('bottom').required=custom;$('bottom').disabled=!custom
+ $('library').hidden=!custom;$('bottom').required=false;$('bottom').disabled=!custom
 }
 $('layout').onchange=()=>{panels();$('cc').checked=splitMode()}
 $('style').onchange=panels
@@ -105,8 +145,10 @@ function sync(){
  $('online').hidden=!remote;$('local').hidden=remote
  $('link').required=remote;$('link').disabled=!remote
  $('file').disabled=remote;$('url').disabled=remote
- $('auto').hidden=!auto;$('manual').hidden=auto||remote
- $('start').disabled=auto||remote;$('spanLabel').hidden=!auto
+ const series=$('mode').value==='series'
+ $('seriesInfo').hidden=!series;$('lengthBlock').hidden=series
+ $('auto').hidden=!auto;$('manual').hidden=auto||series||remote
+ $('start').disabled=auto||series||remote;$('spanLabel').hidden=!auto&&!series
 }
 $('source').onchange=$('mode').onchange=sync
 sync()
@@ -120,6 +162,9 @@ $('editor').onsubmit=async e=>{
  if(remote&&(parts.length>3||parts.some((v,i)=>!/^\d+$/.test(v)||(i>0&&+v>=60))))return msg(t('Укажи время, например 01:05:20','Use a time like 01:05:20'))
  busy=true;const btn=document.querySelector('.primary');btn.disabled=true
  let p=new URLSearchParams({count:$('count').value,duration:$('duration').value,captions:$('cc').checked})
+ for(const id of ['hook','trim','smart'])p.set(id,$(id).checked)
+ p.set('series',$('mode').value==='series')
+ p.set('color',$('accent').value);p.set('top',$('ratio').value);p.set('size',$('size').value);p.set('position',$('position').value)
  if(!$('manual').hidden)p.set('start',$('start').value||0)
  if(remote){p.set('offset',parts.reduce((s,n)=>60*s+Number(n),0));p.set('span',$('span').value);p.set('manual',$('mode').value==='manual')}
  msg(t('Создаю задачу…','Creating job…'))
@@ -131,7 +176,8 @@ $('editor').onsubmit=async e=>{
   p.set('interval',$('interval').value);p.set('style',$('style').value);p.set('russian',$('russian').checked)
   if(remote)body.append('url',$('link').value);else body.append('video',video)
   if($('style').value==='custom'){
-   const files=Array.from($('bottom').files)
+   const files=[...$('bottom').files,...savedFiles.filter((f,i)=>$('saved'+i)?.checked)]
+   if(!files.length)return msg(t('Выбери файлы фона или архив','Select background files or ZIP'))
    if(files.length>12||files.reduce((n,f)=>n+f.size,0)>209715200)return msg(t('До 12 файлов и 200 МиБ','Max 12 files and 200 MiB'))
    for(const bg of files)body.append('bottom',bg)
   }
@@ -144,7 +190,7 @@ $('editor').onsubmit=async e=>{
  catch(err){msg(t('Ошибка загрузки. ','Upload failed. ')+err.message)}
  finally{busy=false;btn.disabled=false}
 }
-const errors={
+const errors={space:t('Мало места на диске','Low disk space'),
  language:t('Не удалось подтвердить русскую речь. Выбери участок с диалогом.','Russian speech not confirmed. Choose a section with dialogue.'),
  model:t('Whisper недоступен. Проверь загрузку модели.','Whisper unavailable. Check model download.'),
  silent:t('Нет распознанной речи. Попробуй другое время начала.','No speech detected. Try a different start time.'),
@@ -165,7 +211,17 @@ async function refresh(){
  const grid=document.createElement('div');grid.className='clips'
  j.clips.forEach((c,i)=>{
  const path='/media/'+j.id+'/'+i
- grid.innerHTML+='<div><video controls playsinline preload="metadata" src="'+path+'"></video><small>'+c.start+' – '+(c.start+c.duration).toFixed(2)+' s '+(c.sub?' · CC':'')+'</small><a href="'+path+'?download=true">'+t('Скачать MP4','Download MP4')+'</a></div>'
+ grid.innerHTML+='<div><video controls playsinline preload="metadata" src="'+path+'"></video><small>'+c.start+' – '+(c.end??c.start+c.duration).toFixed(2)+' s '+(c.sub?' · CC':'')+'</small><a href="'+path+'?download=true">'+t('Скачать MP4','Download MP4')+'</a></div>'
+ })
+ j.clips.forEach((c,i)=>{
+  if(!c.cues)return
+  const card=grid.children[i]
+  const edit=document.createElement('button');edit.textContent=t('Субтитры и обложка','Captions & cover')
+  edit.onclick=()=>openClip(j,i)
+  const copy=document.createElement('textarea');copy.value=c.post
+  const button=document.createElement('button');button.textContent=t('Копировать описание','Copy post')
+  button.onclick=async()=>{try{await navigator.clipboard.writeText(copy.value);button.textContent='✓'}catch{copy.select()}}
+  card.append(edit,copy,button)
  })
  article.append(grid)
  if(finished)article.querySelector('button').onclick=async()=>{if(confirm(t('Удалить эти клипы?','Delete these clips?'))){await fetch('/jobs/'+j.id,{method:'DELETE',headers});refresh()}}
@@ -173,4 +229,111 @@ async function refresh(){
  })
 }
 async function poll(){try{await refresh()}catch{last='';msg(t('Проверяю соединение…','Reconnecting…'))}setTimeout(poll,2500)}poll()
+const keys=['layout','style','ratio','accent','size','position','interval','cc','russian','hook','smart','trim','mode','duration','count']
+let templates=JSON.parse(localStorage.getItem('cutvion.styles')||'[]')
+function showStyles(){
+ $('templates').replaceChildren()
+ templates.forEach(({name,data},idx)=>{
+  const use=document.createElement('button'),del=document.createElement('button')
+  use.type=del.type='button';use.textContent=name;del.textContent='×'
+  use.onclick=()=>{for(const k of keys)$(k)[$(k).type==='checkbox'?'checked':'value']=data[k]
+   panels();sync();$('duration').oninput({target:$('duration')});$('preset').value=name}
+  del.onclick=()=>{templates.splice(idx,1);localStorage.setItem('cutvion.styles',JSON.stringify(templates));showStyles()}
+  $('templates').append(use,del)
+ })
+}
+$('storeStyle').onclick=()=>{
+ const name=$('preset').value.trim()||'Style '+(templates.length+1)
+ templates=templates.filter(x=>x.name!==name)
+ templates.push({name,data:Object.fromEntries(keys.map(k=>[k,$(k).type==='checkbox'?$(k).checked:$(k).value]))})
+ localStorage.setItem('cutvion.styles',JSON.stringify(templates));showStyles()
+}
+showStyles()
+let savedFiles=[],bank
+function readBank(){
+ const req=bank.transaction('files').objectStore('files').getAll()
+ req.onsuccess=()=>{
+  savedFiles=req.result;$('bank').replaceChildren()
+  savedFiles.forEach((f,i)=>{
+   const label=document.createElement('label'),check=document.createElement('input'),del=document.createElement('button')
+   check.type='checkbox';check.id='saved'+i;del.type='button';del.textContent='×'
+   del.onclick=e=>{e.preventDefault();if(confirm(t('Убрать из библиотеки?','Remove from library?'))){
+    const tr=bank.transaction('files','readwrite');tr.objectStore('files').delete(f.name);tr.oncomplete=readBank}}
+   label.append(check,document.createTextNode(f.name),del);$('bank').append(label)
+  })
+ }
+}
+const dbReq=indexedDB.open('CutvionAssets',1)
+dbReq.onupgradeneeded=()=>dbReq.result.createObjectStore('files')
+dbReq.onsuccess=()=>{bank=dbReq.result;readBank()}
+$('keep').onclick=()=>{
+ if(!bank||!$('bottom').files.length){$('bankMsg').textContent=t('Сначала выбери файлы','Choose files first');return}
+ const tr=bank.transaction('files','readwrite')
+ for(const f of $('bottom').files)tr.objectStore('files').put(f,f.name)
+ tr.onabort=()=>$('bankMsg').textContent=t('Не удалось сохранить','Could not save')
+ tr.oncomplete=()=>{$('bankMsg').textContent=t('Сохранено. Отметь нужные фоны.','Saved. Select backgrounds.');$('bottom').value='';readBank()}
+}
+let clipPath,theme,assetURL
+const player=$('player')
+function cue(a,b,text){
+ const row=document.createElement('div');row.className='cue'
+ row.innerHTML='<input type="number" step="0.01" min="0"><input type="number" step="0.01" min="0"><input maxlength="100">'
+ const [x,y,z]=row.children;x.value=a.toFixed(2);y.value=b.toFixed(2);z.value=text
+ z.onfocus=()=>{player.currentTime=+x.value};row.oninput=previewText
+ $('lines').append(row)
+}
+const lines=()=>Array.from($('lines').children,r=>({start:+r.children[0].value,end:+r.children[1].value,text:r.children[2].value.trim()})).filter(x=>x.text).sort((a,b)=>a.start-b.start)
+function previewText(){
+ const active=lines().find(l=>l.start<=player.currentTime&&player.currentTime<l.end)
+ const el=$('overlay');el.replaceChildren()
+ if(!active)return
+ el.style.fontSize=theme[1]*player.clientHeight/310+'px';el.style.bottom=theme[2]/2.88+'%'
+ const parts=active.text.toUpperCase().split(/\s+/)
+ const word=parts.reduce((a,b)=>(/\d/.test(b)*100+b.length>/\d/.test(a)*100+a.length)?b:a)
+ for(const part of parts){const span=document.createElement('span');span.textContent=part+' '
+ if(part===word&&(part.length>=4||/\d|!/.test(active.text)))span.style.color=active.text.includes('!')?'#ff5151':theme[0]
+ el.append(span)}
+}
+player.ontimeupdate=previewText
+function openClip(j,i){
+ clipPath=j.id+'/'+i;theme=j.theme;player.src='/clean/'+clipPath
+ $('lines').replaceChildren();$('resultLink').replaceChildren();$('editMsg').textContent=''
+ $('titleText').value=j.clips[i].post.split('\n')[0].slice(0,55)
+ j.clips[i].cues.forEach(c=>cue(...c));$('editBox').showModal()
+}
+$('addLine').onclick=()=>{cue(player.currentTime,Math.min(player.duration,player.currentTime+1.5),'');$('lines').lastChild.lastChild.focus()}
+$('closeEdit').onclick=()=>$('editBox').close()
+$('editBox').onclose=()=>player.pause()
+function linkTo(blob,name){
+ if(assetURL)URL.revokeObjectURL(assetURL)
+ assetURL=URL.createObjectURL(blob)
+ const a=document.createElement('a');a.href=assetURL;a.download=name;a.textContent=t('Скачать ','Download ')+name
+ $('resultLink').replaceChildren(a)
+ if(blob.type.startsWith('image/')){const img=new Image();img.width=150;img.src=assetURL;$('resultLink').append(img)}
+}
+$('export').onclick=async()=>{
+ const rows=lines()
+ if(rows.some((r,i)=>r.start<0||r.end<=r.start||r.end>player.duration+.1||(i&&rows[i-1].end>r.start))){
+ $('editMsg').textContent=t('Проверь время и пересечения строк','Check cue times and overlaps');return}
+ $('export').disabled=true;$('editMsg').textContent=t('Экспорт…','Exporting…')
+ try{
+ const query=new URLSearchParams({color:theme[0],size:theme[1],position:theme[2]})
+ const r=await fetch('/edit/'+clipPath+'?'+query,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(rows)})
+ if(!r.ok)throw Error()
+ linkTo(await r.blob(),'Cutvion.mp4');$('editMsg').textContent=''
+ }catch{$('editMsg').textContent=t('Ошибка экспорта','Export failed')}
+ finally{$('export').disabled=false}
+}
+$('cover').onclick=()=>{
+ if(player.readyState<2)return
+ player.pause()
+ const c=document.createElement('canvas');c.width=720;c.height=1280
+ const ctx=c.getContext('2d');ctx.drawImage(player,0,0,720,1280)
+ ctx.font='900 58px sans-serif';ctx.textAlign='center';ctx.lineWidth=9;ctx.strokeStyle='#100c19'
+ let rows=['']
+ for(const w of $('titleText').value.split(/\s+/)){let line=rows.at(-1)+' '+w
+ if(ctx.measureText(line).width>650&&rows.at(-1))rows.push(w);else rows[rows.length-1]=line.trim()}
+ rows.forEach((line,i)=>{const y=580+68*i;ctx.fillStyle=i?theme[0]:'#fff';ctx.strokeText(line,360,y,650);ctx.fillText(line,360,y,650)})
+ c.toBlob(b=>linkTo(b,'Cutvion.jpg'),'image/jpeg',.94)
+}
 </script></html>

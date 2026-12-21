@@ -9,6 +9,9 @@ from pathlib import Path
 from fastapi import Form, UploadFile, Body, FastAPI, Request, HTTPException
 from fastapi.responses import FileResponse
 import engine
+import studio
+from pydantic import BaseModel,Field
+from fastapi import Depends
 import backgrounds
 import zipfile
 import sources
@@ -33,11 +36,22 @@ for key, data in sql('SELECT id,data FROM jobs'):
         sql('UPDATE jobs SET data=? WHERE id=?', (json.dumps(old),key))
     for stale in (root/key).glob('panel-*'):
         stale.unlink(missing_ok=True)
-    for tmp in ('source','bottom','audio.mkv','captions.srt'):
+    for tmp in ('source','bottom','audio.mkv','captions.srt','edited.mp4'):
         (root/key/tmp).unlink(missing_ok=True)
 
 
-def process(job, start, duration, count, captions, url=None, offset=0, span=180, style=None, russian=False, interval=10):
+class Options:
+    def __init__(self, series:bool=False, hook:bool=False, trim:bool=False, smart:bool=False,
+                 color:str='#FFD04A', size:int=12, position:int=172, top:int=640):
+        import re
+        if not re.fullmatch('#[0-9A-Fa-f]{6}',color) or not 8<=size<=20 or not 15<=position<=235 or top not in (512,640,768):
+            raise HTTPException(400)
+        self.series,self.hook,self.trim,self.smart=series,hook,trim,smart
+        self.color,self.size,self.position,self.top=color,size,position,top
+
+
+def process(job, start, duration, count, captions, url=None, offset=0, span=180, style=None, russian=False, interval=10, options=None):
+    opt=options or Options()
     path = root/job['id']
 
     def save(stage, progress):
@@ -61,7 +75,7 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
             return save('error', 0)
         duration = min(duration, total-(start or 0))
         words = []
-        if (captions or russian) and audio:
+        if (captions or russian or opt.hook or opt.smart or opt.series) and audio:
             save('speech', 12)
             try:
                 words = engine.speech(path,russian)
@@ -76,24 +90,35 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
         if captions and not words and not job.get('warning'):
             job['warning'] = 'silent'
         save('analysis', 40)
-        if start is None:
+        if opt.series:
+            windows=studio.chapters(total,words,opt.smart)
+        elif start is None:
             volume = engine.levels(path,total) if audio else []
             starts = engine.highlights(volume, words, total, duration, count)
+            windows=[(t,studio.smart_end(t,t+duration,words) if opt.smart else t+duration) for t in starts]
         else:
-            starts = [start]
+            windows=[(start,start+duration)]
+        job['parts']=len(windows)
+        job['theme']=[opt.color,opt.size,opt.position]
         playlist=[]
         if style:
             save('background',45)
             try:
-                playlist=backgrounds.prepare(path,style,duration,interval)
+                playlist=backgrounds.prepare(path,style,max(b-a for a,b in windows)+(3 if opt.hook else 0),interval)
             except Exception:
                 job['reason']='background'
                 return save('error',0)
-        for i, t in enumerate(starts):
-            save('render', 50+int(i*48/len(starts)))
-            name = f'{i}.mp4'
-            sub = engine.render(path, name, t, duration, words if captions else [],bool(style),playlist)
-            job['clips'].append(dict(start=round(offset+t,2), duration=round(duration,2), sub=sub))
+        for i,(t,end) in enumerate(windows):
+            if shutil.disk_usage(root).free<600*1024**2:
+                job['reason']='space'
+                return save('error',0)
+            save('render', 50+int(i*48/len(windows)))
+            source,seek,length,cues=studio.compose(path,i,t,end-t,words,opt.hook,opt.trim,audio)
+            engine.render(path,f'clean-{i}.mp4',seek,length,[],bool(style),playlist,source,opt.top)
+            active=cues if captions else []
+            studio.burn(path,i,active,*job['theme'])
+            job['clips'].append(dict(start=round(offset+t,2),duration=round(length,2),sub=bool(active),
+                                    end=round(offset+end,2),cues=active,post=studio.copy_for([w for w in words if t<=w[0]<end],i+1)))
         save('done', 100)
     except Exception as exc:
         print(type(exc).__name__, getattr(exc,'stderr',b'')[:500], flush=True)
@@ -101,7 +126,7 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
     finally:
         for panel in path.glob('panel-*'):
             panel.unlink(missing_ok=True)
-        for tmp in ('source','bottom','audio.mkv','captions.srt'):
+        for tmp in ('source','bottom','audio.mkv','captions.srt','edited.mp4'):
             (path/tmp).unlink(missing_ok=True)
 
 
@@ -111,7 +136,7 @@ def home():
 
 
 @app.post('/jobs')
-async def upload(request: Request, duration: int=30, count: int=3,
+async def upload(request: Request, options:Options=Depends(), duration: int=30, count: int=3,
                  start: float | None=None, captions: bool=False):
     if request.headers.get('x-cutvion') != '1' or not 1<=count<=5 or not 15<=duration<=90:
         raise HTTPException(400)
@@ -131,12 +156,12 @@ async def upload(request: Request, duration: int=30, count: int=3,
     except Exception:
         shutil.rmtree(path)
         raise
-    pool.submit(process, job, start, duration, count, captions)
+    pool.submit(process, job, start, duration, count, captions,options=options)
     return {'id':key}
 
 
 @app.post('/import')
-def import_video(request:Request, duration:int=30, count:int=3, captions:bool=False,
+def import_video(request:Request, options:Options=Depends(), duration:int=30, count:int=3, captions:bool=False,
                  offset:int=0, span:int=180, manual:bool=False, url:str=Body(embed=True,max_length=2048)):
     if request.headers.get('x-cutvion')!='1':
         raise HTTPException(403)
@@ -153,12 +178,12 @@ def import_video(request:Request, duration:int=30, count:int=3, captions:bool=Fa
     job=dict(id=key,stage='queue',progress=1,clips=[],provider=provider)
     sql('INSERT INTO jobs VALUES (?,?)',(key,json.dumps(job)))
     pool.submit(process,job,0 if manual else None,duration,count,captions,
-                clean,offset,duration if manual else span)
+                clean,offset,duration if manual else span,options=options)
     return {'id':key}
 
 
 @app.post('/split')
-def split_video(request: Request, style: str, duration: int=30, count: int=3,
+def split_video(request: Request, style: str, options:Options=Depends(), duration: int=30, count: int=3,
                 captions: bool=True, russian: bool=True, start: float | None=None,
                 offset: int=0, span: int=180, manual: bool=False,
                 url: str=Form('',max_length=2048), video: UploadFile | None=None,
@@ -201,7 +226,7 @@ def split_video(request: Request, style: str, duration: int=30, count: int=3,
     except Exception:
         shutil.rmtree(path,ignore_errors=True)
         raise
-    pool.submit(process,job,start,duration,count,captions,clean,offset,span,style,russian,interval)
+    pool.submit(process,job,start,duration,count,captions,clean,offset,span,style,russian,interval,options)
     return {'id':key}
 
 
@@ -228,3 +253,45 @@ def remove(key:uuid.UUID,request:Request):
     sql('DELETE FROM jobs WHERE id=?',(key.hex,))
     shutil.rmtree(root/key.hex, ignore_errors=True)
     return True
+
+
+@app.get('/clean/{key}/{i}')
+def clean_media(key:uuid.UUID,i:int):
+    file=root/key.hex/f'clean-{i}.mp4'
+    if not file.is_file():
+        raise HTTPException(404)
+    return FileResponse(file,media_type='video/mp4')
+
+
+class Line(BaseModel):
+    start:float=Field(ge=0,le=100)
+    end:float=Field(ge=0,le=100)
+    text:str=Field(max_length=100)
+
+
+@app.post('/edit/{key}/{i}')
+def edit(key:uuid.UUID,i:int,request:Request,lines:list[Line],options:Options=Depends()):
+    if request.headers.get('x-cutvion')!='1':
+        raise HTTPException(403)
+    path=root/key.hex
+    if not (path/f'clean-{i}.mp4').is_file() or len(lines)>250:
+        raise HTTPException(400)
+    cues=[]
+    for line in lines:
+        if not line.text.strip():
+            continue
+        if line.end<=line.start or (cues and line.start<cues[-1][1]):
+            raise HTTPException(422)
+        cues.append((line.start,line.end,' '.join(line.text.split())))
+    import tempfile,os
+    from starlette.background import BackgroundTask
+    tmp=tempfile.TemporaryDirectory(dir=path)
+    try:
+        name=f'clean-{i}.mp4'
+        os.link(path/name,Path(tmp.name)/name)
+        studio.burn(Path(tmp.name),i,cues,options.color,options.size,options.position)
+        return FileResponse(Path(tmp.name)/f'{i}.mp4',media_type='video/mp4',
+                            filename=f'Cutvion-edit-{i+1}.mp4',background=BackgroundTask(tmp.cleanup))
+    except Exception:
+        tmp.cleanup()
+        raise

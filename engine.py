@@ -122,7 +122,7 @@ def highlight(text):
     return ' '.join(tokens)
 
 
-def render(folder, name, start, length, words, split=False, playlist=None):
+def render(folder, name, start, length, words, split=False, playlist=None, source="source", top=640):
     lines = []
     for a, b, line in words:
         a, b = max(0, a-start), min(length, b-start)
@@ -144,7 +144,7 @@ def render(folder, name, start, length, words, split=False, playlist=None):
         for i,(filename,seconds) in enumerate(playlist or [('bottom',length)],1):
             extra.extend([*INPUT,'-threads','1','-t',str(seconds),'-i',filename])
             panels.append(f'[{i}:V:0]setpts=PTS-STARTPTS,fps=30,'
-                          'scale=720:640:force_original_aspect_ratio=increase,crop=720:640,'
+                          f'scale=720:{1280-top}:force_original_aspect_ratio=increase,crop=720:{1280-top},'
                           f'format=yuv420p,setsar=1[panel{i}]')
         inputs=''.join(f'[panel{i+1}]' for i in range(len(panels)))
         vf=('[0:V:0]split[bg][fg];[bg]scale=180:160:force_original_aspect_ratio=increase,'
@@ -154,6 +154,8 @@ def render(folder, name, start, length, words, split=False, playlist=None):
             +';'.join(panels)+';'+inputs+f'concat=n={len(panels)}:v=1:a=0,'
             'fps=30,tpad=stop_mode=clone:stop_duration=0.5[low];'
             '[top][low]vstack=shortest=1')
+        head,tail=vf.split(';'+panels[0],1)
+        vf=head.replace('720:640',f'720:{top}').replace('180:160',f'180:{top//4}')+';'+panels[0]+tail
     if lines:
         (folder/'captions.srt').write_text(''.join(lines), encoding='utf8')
         vf += ",subtitles=captions.srt:force_style='FontName=DejaVu Sans,FontSize=14,Bold=1,Outline=1,MarginV=45,MarginL=8,MarginR=8'"
@@ -162,7 +164,7 @@ def render(folder, name, start, length, words, split=False, playlist=None):
                 "FontSize=12,Bold=1,Outline=1,Shadow=1,Alignment=2,MarginV=172,MarginL=8,MarginR=8'")
     mapping=['-filter_complex_threads','2','-filter_complex',vf+'[out]','-map','[out]'] if split else ['-map','0:V:0','-vf',vf]
     run('ffmpeg', '-v', 'error', '-y', '-filter_threads', '2', '-ss', str(start),
-        *INPUT, '-i', 'source', *extra, '-t', str(length), *mapping, '-map', '0:a:0?',
+        *INPUT, '-i', source, *extra, '-t', str(length), *mapping, '-map', '0:a:0?',
         '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast',
         '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', name, folder=folder)
     return bool(lines)
