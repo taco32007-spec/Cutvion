@@ -1,0 +1,101 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cutvion · Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#f6f5ff;background:radial-gradient(ellipse at 70% 0,#241943,transparent 55%),#0c0b12;min-height:100vh;font:16px/1.5 system-ui,sans-serif;color-scheme:dark}
+main{max-width:980px;margin:auto;padding:20px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding-bottom:20px;border-bottom:1px solid #ffffff19;font-size:23px;letter-spacing:-1px}
+b i{color:#b494ff;font-style:normal}small,p{color:#b7b2c9}h1{font-size:clamp(32px,5vw,52px);letter-spacing:-.05em;line-height:1.04;margin:38px 0 10px}
+form,article{background:#171620;border:1px solid #323040;border-radius:22px;padding:20px;margin-top:22px}
+form,.clips{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:22px}
+button,input,select,a{font:inherit;color:inherit;background:#262432;border:1px solid #423d53;border-radius:12px;padding:10px;max-width:100%}button,a,select{cursor:pointer}button:hover,a:hover{filter:brightness(1.2)}
+a,button.primary{display:block;width:100%;background:#7450e5;color:white;font-weight:650;text-align:center;text-decoration:none;padding:14px}
+button:disabled{opacity:.55}label{display:block;margin:10px 0}#drop{position:relative;display:grid;align-content:center;text-align:center;min-height:220px;background:linear-gradient(130deg,#30244c,#201b31);border:1px dashed #9975e4;border-radius:16px;overflow-wrap:anywhere;padding:16px;margin:0}
+#drop input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}#drop svg{margin:0 auto 15px}
+video{width:100%;max-height:440px;background:#08070b;border-radius:14px;margin:12px 0}
+input[type=range],progress{width:100%;accent-color:#b593ff}input[type=checkbox]{accent-color:#9061ff;width:18px;height:18px;vertical-align:middle}
+#msg{color:#eacaff}.tiny{font-size:14px;padding:7px 12px}summary{cursor:pointer;margin-top:12px} [hidden]{display:none!important}
+</style>
+<main><header><b><i>◢◤</i> Cutvion</b><button class="tiny" id="lang">EN</button></header>
+<h1 data-en="Stream to clips">Из стрима в клипы</h1>
+<p>Turn streams into viral moments.</p>
+<form id="editor"><div>
+<label id="drop"><svg width="48" height="48" fill="none" stroke="#bea7ff" stroke-width="2.5" stroke-linecap="round"><path d="M24 32V7M14 17L24 7L34 17M6 29V37Q6 42 11 42H37Q42 42 42 37V29"/></svg>
+<strong id="name" data-en="Choose a video">Выбрать видео</strong><small>MP4 · MOV · MKV · WebM · 200 MB</small>
+<input required type="file" id="file" accept="video/*,.mkv,.webm"></label>
+<details><summary data-en="Import a direct link">Загрузить по прямой ссылке</summary><input type="url" id="url" placeholder="https://…/video.mp4"><button type="button" class="tiny" id="load" data-en="Import">Загрузить</button>
+<small data-en="Requires HTTPS and CORS. No platform pages.">Нужна HTTPS-ссылка на файл с поддержкой CORS. Страницы стримов не подходят.</small></details>
+<video id="preview" playsinline controls hidden></video></div>
+<div><label class="row"><span data-en="Selection">Выбор момента</span><select id="mode"><option value="auto" data-en="Automatic">Автоматически</option><option value="manual" data-en="Manual">Вручную</option></select></label>
+<div id="auto"><label class="row"><span data-en="Up to">Максимум клипов</span><select id="count"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label></div>
+<div id="manual" hidden><label class="row"><span data-en="Start in seconds">Начало, сек.</span><input id="start" type="number" value="0" min="0" step="0.01" style="width:115px"></label><button class="tiny" type="button" id="here" data-en="Use player position">Взять время из плеера</button></div>
+<label class="row"><span data-en="Length in seconds">Длительность, сек.</span><b id="num">30</b></label><input id="duration" type="range" min="15" max="90" value="30">
+<label><input id="cc" type="checkbox"> <span data-en="Speech analysis & captions">Анализ речи и субтитры</span></label>
+<small data-en="Audio peaks by default. Whisper downloads on first use.">По умолчанию ищем пики звука. При включении субтитров впервые загрузится Whisper.</small>
+<p><button class="primary" data-en="Create clips  ↗">Создать клипы  ↗</button></p><small>9:16 · 720 × 1280 · MP4</small></div></form>
+<p id="msg" role="status"></p><h2 data-en="History">История</h2><section id="history"></section></main>
+<script>
+const $=id=>document.getElementById(id), en=localStorage.lang==='en', t=(ru,eng)=>en?eng:ru
+if(en){document.documentElement.lang='en';document.querySelectorAll('[data-en]').forEach(x=>x.textContent=x.dataset.en);$('lang').textContent='RU'}
+$('lang').onclick=()=>{localStorage.lang=en?'ru':'en';location.reload()}
+let video, last='', busy=false
+const msg=s=>$('msg').textContent=s
+function choose(f){
+ if(video) URL.revokeObjectURL($('preview').src)
+ video=null;$('preview').hidden=true;$('file').required=true
+ if(!f||f.size>209715200){$('file').value='';$('name').textContent=t('Выбрать видео','Choose video');return msg('Max 200 MB')}
+ video=f;$('file').required=false;$('name').textContent=f.name||'Video';$('preview').src=URL.createObjectURL(f);$('preview').hidden=false;msg('')
+}
+$('file').onchange=e=>choose(e.target.files[0])
+$('load').onclick=async()=>{
+ try{
+ const u=new URL($('url').value);if(u.protocol!=='https:')throw Error()
+ msg(t('Загрузка…','Loading…'))
+ const r=await fetch(u,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'})
+ if(!r.ok||!r.headers.get('content-type')?.startsWith('video/'))throw Error()
+ const reader=r.body.getReader(), chunks=[];let n=0
+ while(true){let {done,value}=await reader.read();if(done)break;n+=value.length;if(n>209715200){await reader.cancel();throw Error()}chunks.push(value)}
+ $('file').value='';choose(new Blob(chunks,{type:r.headers.get('content-type')}));$('url').value=''
+ }catch{msg(t('Ссылка недоступна. Выбери файл с устройства.','Import failed. Choose a local file.'))}
+}
+$('mode').onchange=()=>{const a=$('mode').value==='auto';$('auto').hidden=!a;$('manual').hidden=a;$('start').disabled=a}
+$('mode').onchange()
+$('here').onclick=()=>$('start').value=$('preview').currentTime.toFixed(2)
+$('duration').oninput=e=>$('num').textContent=e.target.value
+const headers={'X-Cutvion':'1'}
+$('editor').onsubmit=async e=>{
+ e.preventDefault();if(!video||busy)return
+ busy=true;const btn=document.querySelector('.primary');btn.disabled=true
+ let p=new URLSearchParams({count:$('count').value,duration:$('duration').value,captions:$('cc').checked})
+ if(!$('manual').hidden)p.set('start',$('start').value||0)
+ msg(t('Отправляю видео…','Uploading…'))
+ try{const r=await fetch('/jobs?'+p,{method:'POST',headers,body:video})
+ if(!r.ok)throw Error(r.status)
+ msg('');await refresh();$('history').scrollIntoView({behavior:'smooth'})}
+ catch(err){msg(t('Ошибка загрузки. ','Upload failed. ')+err.message)}
+ finally{busy=false;btn.disabled=false}
+}
+const status={queue:t('В очереди','Queued'),probe:t('Проверка','Checking'),speech:t('Распознавание речи','Transcribing'),analysis:t('Поиск моментов','Finding highlights'),render:t('Монтаж','Rendering'),done:t('Готово','Ready'),error:t('Проверь формат, время начала и длину видео (до 1 часа)','Check format, start time and length (1 hour max)')}
+async function refresh(){
+ const r=await fetch('/jobs',{cache:'no-store'});if(!r.ok)throw Error()
+ const jobs=await r.json(), key=JSON.stringify(jobs)
+ if(key===last)return
+ last=key
+ const h=$('history');h.replaceChildren()
+ if(!jobs.length)h.textContent=t('Здесь появятся готовые клипы.','Your clips will appear here.')
+ jobs.forEach(j=>{
+ const article=document.createElement('article'),finished=['done','error'].includes(j.stage)
+ article.innerHTML='<div class="row"><b>'+status[j.stage]+'</b>'+(finished?'<button class="tiny">'+t('Удалить','Delete')+'</button>':'<small>'+j.progress+'%</small>')+'</div>'
+ if(!finished)article.innerHTML+='<progress max="100" value="'+j.progress+'"></progress>'
+ if(j.warning)article.innerHTML+='<p>'+ (j.warning==='model'?t('Whisper недоступен. Без субтитров.','Whisper unavailable. No captions.'):t('Речь не найдена.','No speech detected.'))+'</p>'
+ const grid=document.createElement('div');grid.className='clips'
+ j.clips.forEach((c,i)=>{
+ const path='/media/'+j.id+'/'+i
+ grid.innerHTML+='<div><video controls playsinline preload="metadata" src="'+path+'"></video><small>'+c.start+' – '+(c.start+c.duration).toFixed(2)+' s '+(c.sub?' · CC':'')+'</small><a href="'+path+'?download=true">'+t('Скачать MP4','Download MP4')+'</a></div>'
+ })
+ article.append(grid)
+ if(finished)article.querySelector('button').onclick=async()=>{if(confirm(t('Удалить эти клипы?','Delete these clips?'))){await fetch('/jobs/'+j.id,{method:'DELETE',headers});refresh()}}
+ h.append(article)
+ })
+}
+async function poll(){try{await refresh()}catch{last='';msg(t('Проверяю соединение…','Reconnecting…'))}setTimeout(poll,2500)}poll()
+</script></html>
