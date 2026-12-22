@@ -102,7 +102,7 @@ def start(request:Request):
             if pending[k]<time.time():
                 del pending[k]
         pending[state]=time.time()+600
-    args=dict(client_key=config()['client_key'],response_type='code',scope='user.info.basic,video.upload',
+    args=dict(client_key=config()['client_key'],response_type='code',scope='user.info.basic,video.upload'+(',video.publish' if os.getenv('CUTVION_DIRECT')=='1' else ''),
               redirect_uri=redirect_uri(),state=state)
     res=JSONResponse({'url':'https://www.tiktok.com/v2/auth/authorize/?'+urlencode(args)},
                      headers={'Cache-Control':'no-store'})

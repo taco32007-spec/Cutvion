@@ -46,3 +46,16 @@ class Transfers(TestCase):
         self.reply.json.return_value={'ok':True}
         delivery.transfer(self.client,'telegram',self.file,'тест')
         self.assertEqual(self.client.post.call_args.kwargs['data']['chat_id'],'1234')
+
+    @patch.dict(os.environ,{'CUTVION_TIKTOK_TOKEN':'test'})
+    def test_direct_post(self):
+        self.reply.json.return_value={'data':{'upload_url':'https://open-upload.tiktokapis.com/upload','publish_id':'abc'}}
+        self.client.put.return_value.status_code=201
+        delivery.transfer(self.client,'tiktok',self.file,'Caption',direct={'token':'test','privacy':'SELF_ONLY'})
+        call=self.client.post.call_args
+        self.assertTrue(call.args[0].endswith('/publish/video/init/'))
+        self.assertEqual(call.kwargs['json']['post_info']['privacy_level'],'SELF_ONLY')
+        self.assertEqual(call.kwargs['json']['post_info']['title'],'Caption')
+        self.reply.json.return_value={'error':{'code':'spam_risk_too_many_pending_share'}}
+        with self.assertRaises(delivery.Quota):
+            delivery.transfer(self.client,'tiktok',self.file,'')

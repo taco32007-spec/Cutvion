@@ -108,6 +108,7 @@ function jobTools(article,j,finished){
   })
   article.append(cancel)
  }else if(j.clips.length){
+  seriesTools(article,j)
   const pack=element('a',t('Скачать серию · ZIP','Download series · ZIP'))
   pack.href='/pack/'+j.id
   article.append(pack,element('small',t('Исходные клипы, описания, план и SRT. Правки видео экспортируй в редакторе.','Original clips, posts, plan and SRT. Export edited videos separately.')))
@@ -256,4 +257,68 @@ async function setupTikTok(){
    }))
   }
  }catch{status.textContent=t('Проверь соединение и обнови страницу','Refresh to check connection')}
+}
+
+function seriesTools(article,j){
+ const box=element('section'),panel=element('div'),status=element('small')
+ box.className='series';status.setAttribute('role','status')
+ const open=action(t('Выложить все в TikTok','Post all to TikTok')+' · '+j.clips.length,async()=>{
+  if(!transfers.includes('tiktok')){
+   $('tt').open=true;$('tt').scrollIntoView();return
+  }
+  open.disabled=true;panel.replaceChildren();status.textContent=t('Проверяю аккаунт…','Checking account…')
+  try{
+   const r=await fetch('/series/'+j.id,{headers,cache:'no-store'})
+   if(!r.ok)throw Error()
+   const {creator,sent}=await r.json()
+   const mode=creator?'direct':'inbox'
+   const records=sent.filter(row=>row[1]===mode)
+   const pending=records.filter(row=>row[2]==='pending').map(row=>row[0]+1)
+   const ids=j.clips.map((_,i)=>i).filter(i=>!records.some(row=>row[0]===i))
+   status.textContent=''
+   if(pending.length)panel.append(element('p',t('Проверь в TikTok. Пропущены клипы с неизвестным результатом № ','Check TikTok. Skipped unconfirmed clips #')+pending.join(', ')))
+   if(!ids.length){status.textContent=t('Новых клипов для отправки нет.','No new clips to send.');return}
+   let visibility
+   if(creator){
+    panel.append(element('b','TikTok @'+creator.creator_username))
+    const levels={PUBLIC_TO_EVERYONE:t('Все','Everyone'),MUTUAL_FOLLOW_FRIENDS:t('Друзья','Friends'),FOLLOWER_OF_CREATOR:t('Подписчики','Followers'),SELF_ONLY:t('Только я','Only me')}
+    visibility=select({'':t('Кто увидит видео?','Who can watch?'),...Object.fromEntries(creator.privacy_level_options.map(k=>[k,levels[k]||k]))},'')
+    panel.append(visibility,element('small',t('Только для нерекламных видео. Комментарии, дуэты и сшивание отключены. Проверь клипы и описания ниже. Публикуя, ты принимаешь условия TikTok об использовании музыки.','Non-commercial videos only. Comments, Duet and Stitch disabled. Review videos and captions below. By posting you agree to TikTok’s Music Usage Confirmation.')))
+    const long=ids.filter(i=>j.clips[i].duration>creator.max_video_post_duration_sec)
+    if(long.length){status.textContent=t('Слишком длинные клипы № ','Clips exceed duration limit #')+long.map(i=>i+1).join(', ');return}
+   }else panel.append(element('p',t('Прямая публикация недоступна. Во входящие TikTok можно передать до 5 клипов за раз без описаний. Опубликуй их в приложении.','Direct Post unavailable. Send up to 5 clips without captions to your TikTok inbox, then publish in TikTok.')))
+   const queue=creator?ids:ids.slice(0,5)
+   const stop=action(t('Остановить после клипа','Stop after clip'),()=>{stopped=true;stop.disabled=true})
+   let stopped=false
+   stop.hidden=true
+   const send=action((creator?t('Опубликовать','Publish'):t('Во входящие TikTok','Send to TikTok inbox'))+' · '+queue.length,async()=>{
+    if(creator&&!visibility.value)return
+    const target=creator?'@'+creator.creator_username+' · '+visibility.selectedOptions[0].textContent:t('Входящие TikTok','TikTok inbox')
+    const cards=article.querySelectorAll('.clips>div')
+    const items=queue.map(i=>({i,post:creator?(cards[i]?.querySelector('textarea')?.value??noteFor(j,i).post):''}))
+    if(items.some(x=>x.post.length>2200)){status.textContent=t('Сократи описания до 2200 символов.','Limit captions to 2200 characters.');return}
+    if(!confirm(target+'\n'+t('Отправить исходные MP4 по порядку? Клипы № ','Send original MP4 files in order? Clips #')+queue.map(i=>i+1).join(', ')+'\n'+t('Оставь вкладку открытой.','Keep this tab open.')))return
+    open.disabled=send.disabled=true;stop.hidden=false
+    const del=article.querySelector('.row button')
+    if(del)del.disabled=true
+    if(visibility)visibility.disabled=true
+    let count=0
+    try{
+     for(const {i,post} of items){
+      if(stopped)break
+      status.textContent=t('Отправка ','Sending ')+(count+1)+' / '+items.length
+      const response=await fetch('/series/'+j.id+'/'+i+'/'+mode,{method:'POST',headers:{...headers,'X-Confirm-Send':mode,'Content-Type':'application/json'},body:JSON.stringify({post,username:creator?.creator_username,privacy:visibility?.value})})
+      if(!response.ok||!(await response.json()).accepted)throw Error(String(response.status))
+      count++
+     }
+     status.textContent=t('Передано на обработку в TikTok — ','Submitted to TikTok for processing — ')+count+' / '+items.length+t('. Проверь результат в приложении.','. Check the app for results.')
+    }catch(e){status.textContent=(e.message==='429'?t('Лимит TikTok. Повтори позже. ','TikTok limit. Try later. '):t('Отправка остановлена. Проверь TikTok. ','Stopped. Check TikTok. '))+t('Передано — ','Submitted — ')+count}
+    finally{stop.hidden=true;open.disabled=false;if(del)del.disabled=false}
+   })
+   if(visibility){send.disabled=true;visibility.onchange=()=>send.disabled=!visibility.value}
+   panel.append(send,stop)
+  }catch{status.textContent=t('Нет связи с сервером. Повтори позже.','Server unavailable. Retry later.')}
+  finally{open.disabled=false}
+ })
+ box.append(open,panel,status);article.append(box)
 }

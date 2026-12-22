@@ -57,6 +57,7 @@ def sql(query, params=()):
 
 
 stopping=set()
+sql('CREATE TABLE IF NOT EXISTS sends (job TEXT, part INTEGER, mode TEXT, state TEXT, PRIMARY KEY(job,part,mode))')
 sql('CREATE TABLE IF NOT EXISTS drafts (job TEXT, part INTEGER, data TEXT, PRIMARY KEY(job,part))')
 sql('CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, data TEXT)')
 for key, data in sql('SELECT id,data FROM jobs'):
@@ -198,7 +199,7 @@ def desk():
 
 @app.get('/health')
 def health():
-    return {'transfers':delivery.enabled(),'version':'1.2.2','freeMB':shutil.disk_usage(root).free//1024**2,
+    return {'transfers':delivery.enabled(),'version':'1.3.0','freeMB':shutil.disk_usage(root).free//1024**2,
             'media':all(shutil.which(x) is not None for x in ('ffmpeg','ffprobe'))}
 
 
@@ -387,6 +388,7 @@ def remove(key:uuid.UUID,request:Request):
         raise HTTPException(409)
     sql('DELETE FROM drafts WHERE job=?',(key.hex,))
     sql('DELETE FROM jobs WHERE id=?',(key.hex,))
+    sql('DELETE FROM sends WHERE job=?',(key.hex,))
     shutil.rmtree(root/key.hex, ignore_errors=True)
     return True
 
@@ -538,4 +540,69 @@ def transfer_clip(key:uuid.UUID,i:int,kind:Literal['youtube','tiktok','telegram'
             delivery.transfer(client,kind,root/key.hex/f'{i}.mp4',post)
     except Exception:
         raise HTTPException(502,'Check transfer status before retrying') from None
+    return {'accepted':True}
+
+
+def creator_info(client):
+    try:
+        token=ttlogin.access()
+        return token,delivery.creator(client,token)
+    except Exception:
+        raise HTTPException(409,'Direct Post unavailable') from None
+
+
+@app.get('/series/{key}')
+def series_status(key:uuid.UUID,request:Request):
+    import httpx
+    if request.headers.get('x-cutvion')!='1':
+        raise HTTPException(403)
+    read_job(key)
+    creator=None
+    if 'tiktok' in delivery.enabled():
+        with httpx.Client(timeout=15,trust_env=False) as client:
+            try:
+                _,creator=creator_info(client)
+            except HTTPException:
+                pass
+    return JSONResponse({'creator':creator,'sent':sql('SELECT part,mode,state FROM sends WHERE job=?',(key.hex,))},
+                        headers={'Cache-Control':'no-store'})
+
+
+class SeriesItem(BaseModel):
+    post:str=Field(max_length=2200)
+    username:str=''
+    privacy:str=''
+
+
+@app.post('/series/{key}/{i}/{mode}')
+def send_part(key:uuid.UUID,i:int,mode:Literal['direct','inbox'],item:SeriesItem,request:Request):
+    import httpx
+    if request.headers.get('x-cutvion')!='1' or request.headers.get('x-confirm-send')!=mode:
+        raise HTTPException(403)
+    job=read_job(key)
+    if job['stage'] not in ('done','error') or not 0<=i<len(job['clips']):
+        raise HTTPException(404)
+    if 'tiktok' not in delivery.enabled():
+        raise HTTPException(409)
+    args=(key.hex,i,mode)
+    with httpx.Client(timeout=120,trust_env=False) as client:
+        direct=None
+        if mode=='direct':
+            token,creator=creator_info(client)
+            if (item.username!=creator['creator_username'] or item.privacy not in creator['privacy_level_options']
+                    or job['clips'][i]['duration']>creator['max_video_post_duration_sec']):
+                raise HTTPException(409)
+            direct=dict(token=token,privacy=item.privacy)
+        try:
+            sql("INSERT INTO sends VALUES (?,?,?,'pending')",args)
+        except sqlite3.IntegrityError:
+            raise HTTPException(409,'Already attempted') from None
+        try:
+            delivery.transfer(client,'tiktok',root/key.hex/f'{i}.mp4',item.post,direct=direct)
+        except delivery.Quota:
+            sql('DELETE FROM sends WHERE job=? AND part=? AND mode=?',args)
+            raise HTTPException(429) from None
+        except Exception:
+            raise HTTPException(502,'Check TikTok before retrying') from None
+        sql("UPDATE sends SET state='accepted' WHERE job=? AND part=? AND mode=?",args)
     return {'accepted':True}

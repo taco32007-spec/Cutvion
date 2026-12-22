@@ -19,7 +19,14 @@ def target(raw,domain):
     return raw
 
 
-def transfer(client,kind,file,post):
+def creator(client,token):
+    result=client.post('https://open.tiktokapis.com/v2/post/publish/creator_info/query/',
+        headers={'Authorization':'Bearer '+token},json={}).raise_for_status().json()
+    data=result['data']
+    return {k:data[k] for k in ('creator_username','privacy_level_options','max_video_post_duration_sec')}
+
+
+def transfer(client,kind,file,post,*,direct=None):
     if kind not in enabled():
         raise ValueError('disabled')
     size=file.stat().st_size
@@ -33,7 +40,7 @@ def transfer(client,kind,file,post):
             if not r.raise_for_status().json()['ok']:
                 raise ValueError('delivery failed')
             return
-        token=ttlogin.access() if kind=='tiktok' else os.environ['CUTVION_YOUTUBE_TOKEN']
+        token=direct['token'] if direct else (ttlogin.access() if kind=='tiktok' else os.environ['CUTVION_YOUTUBE_TOKEN'])
         auth={'Authorization':'Bearer '+token}
         if kind=='youtube':
             post=post.replace('<','').replace('>','').strip() or 'Cutvion'
@@ -47,9 +54,18 @@ def transfer(client,kind,file,post):
             return
         chunk=min(10_000_000,size)
         count=size//chunk
-        result=client.post('https://open.tiktokapis.com/v2/post/publish/inbox/video/init/',
-            headers=auth,json={'source_info':{'source':'FILE_UPLOAD','video_size':size,
-            'chunk_size':chunk,'total_chunk_count':count}}).raise_for_status().json()
+        route='inbox/video/init/'
+        body={'source_info':{'source':'FILE_UPLOAD','video_size':size,
+            'chunk_size':chunk,'total_chunk_count':count}}
+        if direct:
+            route='video/init/'
+            body['post_info']={'title':post,'privacy_level':direct['privacy'],
+                'disable_comment':True,'disable_duet':True,'disable_stitch':True,
+                'brand_content_toggle':False,'brand_organic_toggle':False}
+        result=client.post('https://open.tiktokapis.com/v2/post/publish/'+route,
+            headers=auth,json=body).raise_for_status().json()
+        if result.get('error',{}).get('code') in ('spam_risk_too_many_pending_share','rate_limit_exceeded','spam_risk_too_many_posts'):
+            raise Quota()
         url=target(result['data']['upload_url'],'tiktokapis.com')
         for n in range(count):
             start=n*chunk
@@ -58,3 +74,9 @@ def transfer(client,kind,file,post):
                          content=stream.read(end-start))
             if r.status_code!=(201 if end==size else 206):
                 raise ValueError('chunk rejected')
+
+        return result['data'].get('publish_id')
+
+
+class Quota(Exception):
+    pass
