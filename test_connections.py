@@ -13,6 +13,29 @@ import ttlogin
 
 
 class Drive(TestCase):
+    def test_large_drive(self):
+        url=sources.canonical('https://drive.google.com/open?id=abcdefghijk&resourcekey=foo')[1]
+        html="""File is too large for Google to scan for viruses.
+        <form id="download-form" action="https://drive.usercontent.google.com/download" method="get">
+        <input type="hidden" name="id" value="abcdefghijk"><input type="hidden" name="export" value="download">
+        <input type="hidden" name="confirm" value="t"><input type="hidden" name="uuid" value="example"></form>"""
+        def handle(req):
+            if 'confirm' in req.url.params:
+                self.assertEqual(req.url.params['resourcekey'],'foo')
+                self.assertEqual(req.url.params['uuid'],'example')
+                return httpx.Response(200,content=b'MP4')
+            return httpx.Response(200,html=html)
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d)
+            for bad in [html.replace('abcdefghijk','other'),html.replace('drive.usercontent.google.com','example.org'),
+                        html.replace('too large','infected'),html+' '*270000]:
+                with self.assertRaises(drive.DriveError):
+                    drive.download(folder,url,10,httpx.MockTransport(lambda req:httpx.Response(200,html=bad) if 'confirm' not in req.url.params else httpx.Response(200,content=b'x')))
+            with self.assertRaisesRegex(drive.DriveError,'driveSize'):
+                drive.download(folder,url,2,httpx.MockTransport(handle))
+            drive.download(folder,url,10,httpx.MockTransport(handle))
+            self.assertEqual((folder/'source').read_bytes(),b'MP4')
+
     def test_links(self):
         for suffix in ['file/d/abcdefghijk/view?usp=sharing','open?id=abcdefghijk','uc?export=download&id=abcdefghijk']:
             self.assertEqual(sources.canonical('https://drive.google.com/'+suffix),
