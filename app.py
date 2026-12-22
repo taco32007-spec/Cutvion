@@ -22,6 +22,8 @@ import zipfile
 import sources
 import delivery
 import drive
+import storage
+from fastapi.responses import JSONResponse
 import ttlogin
 
 app = FastAPI(docs_url=None, redoc_url=None)
@@ -30,6 +32,21 @@ pool = ThreadPoolExecutor(max_workers=1)
 root = Path(os.environ.get('CUTVION_HOME',Path.home()/'.cutvion'))
 root.mkdir(mode=0o700, exist_ok=True)
 db = root/'jobs.sqlite'
+
+
+@app.exception_handler(storage.OutOfSpace)
+async def insufficient_space(request, exc):
+    return JSONResponse({'detail':'space'},status_code=507)
+
+
+@app.middleware('http')
+async def guard_multipart(request, call_next):
+    # FastAPI spools multipart files before split_video runs.
+    if request.method=='POST' and request.url.path=='/split':
+        length=request.headers.get('content-length','')
+        if length.isdigit() and int(length)>storage.available(tempfile.gettempdir()):
+            return JSONResponse({'detail':'space'},status_code=507)
+    return await call_next(request)
 
 
 def sql(query, params=()):
@@ -80,11 +97,14 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
             save('importing', 3)
             try:
                 if job.get('provider')=='Google Drive':
-                    drive.download(path,url,sources.LIMIT)
+                    drive.download(path,url,storage.available(path))
                     start=offset if start is not None else None
                     offset=0
                 else:
                     sources.download(path,url,offset,span)
+            except storage.OutOfSpace:
+                job['reason']='space'
+                return save('error',0)
             except drive.DriveError as exc:
                 job['reason']=str(exc)
                 return save('error',0)
@@ -92,9 +112,9 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
                 job['reason']='unavailable'
                 return save('error',0)
         save('probe', 5)
+        total, audio = engine.inspect_video(path)
         if russian:
             engine.select_russian(path)
-        total, audio = engine.inspect_video(path)
         if start is not None and not 0 <= start < total-.5:
             job['reason'] = 'bounds'
             return save('error', 0)
@@ -103,7 +123,9 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
         if (captions or russian or opt.hook or opt.smart or opt.series) and audio:
             save('speech', 12)
             try:
-                words = engine.speech(path,russian)
+                words = engine.speech(path,russian,total,lambda f:save('speech',12+int(28*f)))
+            except Cancelled:
+                raise
             except engine.LanguageError:
                 job['reason']='language'
                 return save('error',0)
@@ -174,7 +196,7 @@ def desk():
 
 @app.get('/health')
 def health():
-    return {'transfers':delivery.enabled(),'version':'1.1','freeMB':shutil.disk_usage(root).free//1024**2,
+    return {'transfers':delivery.enabled(),'version':'1.2','freeMB':shutil.disk_usage(root).free//1024**2,
             'media':all(shutil.which(x) is not None for x in ('ffmpeg','ffprobe'))}
 
 
@@ -191,12 +213,12 @@ async def upload(request: Request, options:Options=Depends(), duration: int=30, 
     try:
         with (path/'source').open('wb') as f:
             async for chunk in request.stream():
-                if f.tell()+len(chunk)>200*1024**2:
-                    raise HTTPException(413)
-                f.write(chunk)
+                storage.write(path,f,chunk)
+            if not f.tell():
+                raise HTTPException(422,'empty')
         job = dict(id=key, stage='queue', progress=1, clips=[])
         sql('INSERT INTO jobs VALUES (?,?)', (key,json.dumps(job)))
-    except Exception:
+    except BaseException:
         shutil.rmtree(path)
         raise
     pool.submit(process, job, start, duration, count, captions,russian=russian,options=options)
@@ -208,7 +230,7 @@ def import_video(request:Request, options:Options=Depends(), duration:int=30, co
                  offset:int=0, span:int=180, manual:bool=False, russian:bool=False, url:str=Body(embed=True,max_length=2048)):
     if request.headers.get('x-cutvion')!='1':
         raise HTTPException(403)
-    if not (15<=duration<=90 and 1<=count<=5 and 0<=offset<=604800 and span in (90,180,300)):
+    if not (15<=duration<=90 and 1<=count<=5 and 0<=offset<=604800 and span in (90,180,300,1800,3600,7200,engine.MAX_SECONDS)):
         raise HTTPException(400)
     try:
         provider,clean=sources.canonical(url.strip())
@@ -234,7 +256,7 @@ def split_video(request: Request, style: str, options:Options=Depends(), duratio
     if request.headers.get('x-cutvion')!='1':
         raise HTTPException(403)
     if not (interval in (0,5,10,15) and style in ('rings','waves','custom') and 15<=duration<=90 and 1<=count<=5
-            and 0<=offset<=604800 and span in (90,180,300) and bool(url)!=bool(video)
+            and 0<=offset<=604800 and span in (90,180,300,1800,3600,7200,engine.MAX_SECONDS) and bool(url)!=bool(video)
             and (style=='custom')==bool(bottom)):
         raise HTTPException(400)
     if shutil.disk_usage(root).free<2*1024**3:
@@ -256,10 +278,12 @@ def split_video(request: Request, style: str, options:Options=Depends(), duratio
     path.mkdir()
     try:
         if video:
-            if not video.size or video.size>sources.LIMIT:
-                raise HTTPException(413)
+            if not video.size:
+                raise HTTPException(422,'empty')
+            storage.require(path,video.size)
             with (path/'source').open('wb') as out:
-                shutil.copyfileobj(video.file,out)
+                while chunk:=video.file.read(1024**2):
+                    storage.write(path,out,chunk)
         if bottom:
             try:
                 job['unique']=backgrounds.collect(path,bottom)

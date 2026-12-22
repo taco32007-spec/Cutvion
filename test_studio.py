@@ -7,7 +7,7 @@ import engine
 
 class TestStudio(unittest.TestCase):
     def test_series(self):
-        for total in (16,71,120,125,1440,3600):
+        for total in (16,71,120,125,1440,3600,10800):
             spans=studio.chapters(total,[])
             self.assertEqual(spans[0][0],0)
             self.assertEqual(spans[-1][1],total)

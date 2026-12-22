@@ -14,6 +14,9 @@ def run(*args, folder, timeout=600):
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
 
 
+MAX_SECONDS = 3 * 60 * 60
+SPEECH_WINDOW = 600
+
 INPUT = ['-protocol_whitelist', 'file', '-format_whitelist', 'mov,matroska,webm']
 
 
@@ -23,7 +26,7 @@ def inspect_video(folder, filename='source'):
     track = next(t for t in info['streams'] if t['codec_type'] == 'video'
                  and not t.get('disposition', {}).get('attached_pic'))
     length = float(track.get('duration') or info['format']['duration'])
-    if not 1 <= length <= 3600 or track['width'] * track['height'] > 9000000:
+    if not 1 <= length <= MAX_SECONDS or track['width'] * track['height'] > 9000000:
         raise ValueError('limit')
     return length, any(t['codec_type'] == 'audio' for t in info['streams'])
 
@@ -61,13 +64,31 @@ class LanguageError(Exception):
     pass
 
 
-def speech(folder, russian=False):
-    raw=run('ffmpeg','-v','error',*INPUT,'-i','source','-map','0:a:0',
-            '-t','3600','-ar','16000','-ac','1','-f','f32le','-',folder=folder)
-    segments, info = model().transcribe(np.frombuffer(raw,dtype=np.float32), beam_size=3,
-                                        vad_filter=True, word_timestamps=True)
-    if russian and (info.language!='ru' or info.language_probability<.55):
-        raise LanguageError
+def speech(folder, russian=False, total=MAX_SECONDS, progress=None):
+    # Bound Whisper memory independently of the length of the recording.
+    result=[]
+    confirmed=False
+    for offset in range(0,math.ceil(min(total,MAX_SECONDS)),SPEECH_WINDOW):
+        if progress:
+            progress(offset/total)
+        span=min(SPEECH_WINDOW,total-offset)
+        raw=run('ffmpeg','-v','error',*INPUT,'-ss',str(offset),'-i','source','-map','0:a:0',
+                '-t',str(span),'-ar','16000','-ac','1','-f','f32le','-',folder=folder)
+        if not raw:
+            break
+        segments,info=model().transcribe(np.frombuffer(raw,dtype=np.float32), beam_size=3,
+            vad_filter=True, word_timestamps=True, language='ru' if confirmed else None)
+        groups=group_words(segments)
+        if russian and not confirmed:
+            if info.language=='ru' and info.language_probability>=.55:
+                confirmed=True
+            elif groups or len(raw)<span*16000*4:
+                raise LanguageError
+        result.extend((offset+a,offset+min(b,span),s) for a,b,s in groups if a<span)
+    return result
+
+
+def group_words(segments):
     groups=[]
     for segment in segments:
         if not segment.words:

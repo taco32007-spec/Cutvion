@@ -3,6 +3,7 @@ import re
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit, urljoin
 import httpx
+import storage
 
 class DriveError(Exception):
     pass
@@ -29,7 +30,7 @@ def canonical(u):
 
 
 def download(folder,url,limit,transport=None):
-    until=time.monotonic()+360
+    until=time.monotonic()+3*3600
     try:
         with httpx.Client(timeout=25,trust_env=False,transport=transport) as client:
             for _ in range(5):
@@ -51,7 +52,7 @@ def download(folder,url,limit,transport=None):
                                 raise DriveError('driveTimeout')
                             if out.tell()+len(chunk)>limit:
                                 raise DriveError('driveSize')
-                            out.write(chunk)
+                            storage.write(folder,out,chunk)
                         if not out.tell():
                             raise DriveError('driveAccess')
                     return

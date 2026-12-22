@@ -6,15 +6,15 @@ import zipfile
 import engine
 import loops
 
-LIMIT = 200 * 1024**2
+import storage
 MEDIA = {'.mp4', '.mov', '.webm', '.mkv'}
 
 
 def collect(folder, uploads):
-    if len(uploads)>12 or sum(u.size or 0 for u in uploads)>LIMIT:
-        raise ValueError('size')
+    if len(uploads)>12:
+        raise ValueError('count')
     seen=set()
-    remaining=LIMIT
+    remaining=storage.available(folder)
     def add(stream):
         nonlocal remaining
         if len(seen)>=12:
@@ -25,9 +25,9 @@ def collect(folder, uploads):
             while chunk:=stream.read(1024**2):
                 remaining-=len(chunk)
                 if remaining<0:
-                    raise ValueError('size')
+                    raise storage.OutOfSpace
                 digest.update(chunk)
-                out.write(chunk)
+                storage.write(folder,out,chunk)
         if not target.stat().st_size or digest.digest() in seen:
             target.unlink()
         else:
@@ -42,7 +42,9 @@ def collect(folder, uploads):
                     name=Path(item.filename)
                     if '__MACOSX' in name.parts or name.name.startswith('.') or name.suffix.lower() not in MEDIA:
                         continue
-                    if item.file_size>remaining or item.flag_bits & 1:
+                    if item.file_size>remaining:
+                        raise storage.OutOfSpace
+                    if item.flag_bits & 1:
                         raise ValueError('archive')
                     with z.open(item) as stream:
                         add(stream)

@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-LIMIT = 200 * 1024**2
+import storage
 
 
 def canonical(raw):
@@ -68,10 +68,11 @@ def download(folder,url,offset,span):
         env={k:os.environ[k] for k in ('PATH','HOME','LANG','SSL_CERT_FILE','VIRTUAL_ENV','PYTHONUSERBASE') if k in os.environ}
         with subprocess.Popen(args,cwd=tmp,env=env,start_new_session=True,
                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) as p:
-            deadline=time.monotonic()+360
+            deadline=time.monotonic()+max(360,span*2)
             try:
                 while p.poll() is None:
-                    if time.monotonic()>deadline or sum(f.stat().st_size for f in Path(tmp).glob('*') if f.is_file())>LIMIT:
+                    storage.require(tmp,1)
+                    if time.monotonic()>deadline:
                         raise TimeoutError
                     time.sleep(.4)
             finally:
@@ -81,6 +82,7 @@ def download(folder,url,offset,span):
                     except ProcessLookupError:
                         pass
         files=list(Path(tmp).glob('media.*'))
-        if p.returncode or len(files)!=1 or not 0<files[0].stat().st_size<=LIMIT:
+        storage.require(tmp,1)
+        if p.returncode or len(files)!=1 or not files[0].stat().st_size:
             raise ValueError
         files[0].replace(folder/'source')

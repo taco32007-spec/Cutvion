@@ -55,7 +55,7 @@ dialog::backdrop{background:#070611db}
 #history article>a{margin-top:12px;background:#30234e}
 @media(max-width:500px){main{padding:14px}form,article{padding:14px}form{gap:4px}.clips{grid-template-columns:1fr}#source{max-width:65%}input,textarea,select{font-size:16px}h1{font-size:32px}}
 </style>
-<main><header><b><i>◢◤</i> Cutvion <small>1.1</small></b><button class="tiny" id="lang">EN</button></header>
+<main><header><b><i>◢◤</i> Cutvion <small>1.2</small></b><button class="tiny" id="lang">EN</button></header>
 <h1 data-en="Stream to clips">Из стрима в клипы</h1>
 <div class="row"><small id="server"></small><button class="tiny" id="jump" data-en="My clips ↓">Мои клипы ↓</button></div>
 <details class="box" id="tt"><summary>TikTok · <span id="ttBadge" data-en="Connect account">Подключить аккаунт</span></summary>
@@ -86,17 +86,17 @@ dialog::backdrop{background:#070611db}
 <p data-en="YouTube may block server downloads. If that happens, use your original video.">YouTube может запросить проверку и заблокировать загрузку с сервера. В этом случае выбери исходник с телефона.</p>
 </div>
 <div id="driveHelp" hidden><label for="link" data-en="Google Drive video link">Ссылка на видео с Google Диска</label>
-<small data-en="Share one downloadable video accessible without login. Up to 200 MiB and 60 min. Auto and series use the entire file.">Скопируй ссылку на один видеофайл, доступный для скачивания без входа. До 200 МиБ и 60 минут. В автоматическом режиме и для серии используется весь файл.</small></div>
+<small data-en="Share one downloadable video accessible without login. Up to 3 hours. Auto and series use the entire file.">Скопируй ссылку на один видеофайл, доступный для скачивания без входа. До 3 часов. В автоматическом режиме и для серии используется весь файл.</small></div>
 <label id="otherLabel" for="link" data-en="Link to a recording, clip or episode">Ссылка на запись, клип или серию</label>
 <input id="link" type="url" style="width:100%" placeholder="https://www.twitch.tv/videos/…" maxlength="2048" disabled>
 <p id="providers">Twitch · VK Видео · RUTUBE · Bilibili.tv · ADN</p>
 <p id="ytStatus" aria-live="polite" hidden></p>
 <label class="row"><span data-en="Start (hh:mm:ss)">Начало (чч:мм:сс)</span><input id="offset" type="text" style="width:123px" value="00:00:00" maxlength="9"></label>
-<label class="row" id="spanLabel"><span data-en="Scan interval">Искать в течение</span><select id="span"><option value="90">1:30</option><option value="180" selected>3:00</option><option value="300">5:00</option></select></label>
+<label class="row" id="spanLabel"><span data-en="Scan interval">Искать в течение</span><select id="span"><option value="90">1:30</option><option value="180" selected>3:00</option><option value="300">5:00</option><option value="1800">30:00</option><option value="3600">1:00:00</option><option value="7200">2:00:00</option><option value="10800">3:00:00</option></select></label>
 <small id="otherHelp" data-en="Public recordings only. Check the start time before editing. Use content you may edit.">Только открытые записи с разрешением на монтаж. Проверь время начала перед монтажом.</small>
 </div><div id="local">
 <label id="drop"><svg width="48" height="48" fill="none" stroke="#bea7ff" stroke-width="2.5" stroke-linecap="round"><path d="M24 32V7M14 17L24 7L34 17M6 29V37Q6 42 11 42H37Q42 42 42 37V29"/></svg>
-<strong id="name" data-en="Choose a video">Выбрать видео</strong><small>MP4 · MOV · MKV · WebM · 200 MB</small>
+<strong id="name" data-en="Choose a video">Выбрать видео</strong><small>MP4 · MOV · MKV · WebM</small><small data-en="File size depends on available disk space · Up to 3 hours">Размер зависит от свободного места · До 3 часов</small>
 <input required type="file" id="file" accept="video/*,.mkv,.webm"></label>
 <details><summary data-en="Import a direct link">Загрузить по прямой ссылке</summary><input type="url" id="url" placeholder="https://…/video.mp4"><button type="button" class="tiny" id="load" data-en="Import">Загрузить</button>
 <small data-en="Requires HTTPS and CORS. No platform pages.">Нужна HTTPS-ссылка на файл с поддержкой CORS. Страницы стримов не подходят.</small></details>
@@ -107,7 +107,7 @@ dialog::backdrop{background:#070611db}
 <label class="row"><span data-en="Bottom">Снизу</span><select id="style"><option value="rings" data-en="Fire rings">Огненные кольца</option><option value="waves" data-en="Bead waves">Волна шариков</option><option value="custom" data-en="Videos / ZIP">Видео или ZIP</option></select></label>
 <details id="library" class="box"><summary data-en="My backgrounds">Мои фоны</summary><small data-en="Saved on this device. Choose files below then save.">Выбери файлы под этим блоком и сохрани их в браузере на этом устройстве.</small><div id="bank"></div><button id="keep" class="tiny" type="button" data-en="Save selected files">Сохранить выбранные файлы</button><small id="bankMsg"></small></details>
 <input id="bottom" type="file" multiple accept="video/*,.webm,.mkv,.zip,application/zip" hidden>
-<small id="uploadHint" data-en="Up to 12 videos · 200 MiB total unpacked. Identical files are skipped.">До 12 видео, суммарно до 200 МиБ после распаковки. Дубли пропускаются.</small>
+<small id="uploadHint" data-en="Up to 12 videos. Identical files are skipped.">До 12 видео. Дубли пропускаются.</small>
 <label class="row"><span data-en="Switch after">Менять через</span><select id="interval">
 <option value="5" data-en="5 s">5 сек.</option><option value="10" selected data-en="10 s">10 сек.</option><option value="15" data-en="15 s">15 сек.</option><option id="full" value="0" data-en="End of file">До конца</option></select></label>
 <small data-en="When the files run out, generated animations take over.">Если файлов не хватит, дальше пойдут встроенные анимации.</small>
@@ -160,7 +160,7 @@ const msg=s=>$('msg').textContent=s
 function choose(f){
  if(video) URL.revokeObjectURL($('preview').src)
  video=null;$('preview').hidden=true;$('file').required=true
- if(!f||f.size>209715200){$('file').value='';$('name').textContent=t('Выбрать видео','Choose video');return msg('Max 200 MB')}
+ if(!f||!f.size){$('file').value='';$('name').textContent=t('Выбрать видео','Choose video');return msg(f?t('Пустой файл','Empty file'):'')}
  video=f;$('file').required=false;$('name').textContent=f.name||'Video';$('preview').src=URL.createObjectURL(f);$('preview').hidden=false;msg('')
 }
 $('file').onchange=e=>choose(e.target.files[0])
@@ -170,9 +170,7 @@ $('load').onclick=async()=>{
  msg(t('Загрузка…','Loading…'))
  const r=await fetch(u,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'})
  if(!r.ok||!r.headers.get('content-type')?.startsWith('video/'))throw Error()
- const reader=r.body.getReader(), chunks=[];let n=0
- while(true){let {done,value}=await reader.read();if(done)break;n+=value.length;if(n>209715200){await reader.cancel();throw Error()}chunks.push(value)}
- $('file').value='';choose(new Blob(chunks,{type:r.headers.get('content-type')}));$('url').value=''
+ $('file').value='';choose(await r.blob());$('url').value=''
  }catch{msg(t('Ссылка недоступна. Выбери файл с устройства.','Import failed. Choose a local file.'))}
 }
 const splitMode=()=>$('layout').value==='split'
@@ -301,7 +299,7 @@ $('editor').onsubmit=async e=>{
   if($('style').value==='custom'){
    const files=[...$('bottom').files,...savedFiles.filter((f,i)=>$('saved'+i)?.checked)]
    if(!files.length)return msg(t('Выбери файлы фона или архив','Select background files or ZIP'))
-   if(files.length>12||files.reduce((n,f)=>n+f.size,0)>209715200)return msg(t('До 12 файлов и 200 МиБ','Max 12 files and 200 MiB'))
+   if(files.length>12)return msg(t('До 12 файлов','Max 12 files'))
    for(const bg of files)body.append('bottom',bg)
   }
  }
@@ -309,8 +307,8 @@ $('editor').onsubmit=async e=>{
  if(r.status===422&&(await r.clone().json()).detail==='background')return msg(t('Проверь ZIP и лимиты. Нужны видео MP4, MOV, WebM или MKV.','Check ZIP and limits. Include MP4, MOV, WebM or MKV.'))
  if($('source').value==='drive'&&[400,422].includes(r.status))return msg(t('Нужна ссылка на один видеофайл Google Диска. Проверь время начала.','Use a single Drive video file link and check the start time.'))
  if(remote&&[400,422].includes(r.status))return msg(t('Проверь время и ссылку на отдельное видео Twitch, VK, RUTUBE, Bilibili, ADN или YouTube.','Check time and single video URL on Twitch, VK, RUTUBE, Bilibili, ADN or YouTube.'))
- if(r.status===507)return msg(t('На сервере осталось меньше 2 ГБ. Скачай готовые серии и освободи место.','Less than 2 GB free. Save your results and free up space.'))
- if(r.status===413)return msg(t('Слишком большой файл. Выбери видео до 200 МиБ.','Choose a file up to 200 MiB.'))
+ if(r.status===507)return msg(t('Не хватает места для загрузки и обработки. Освободи место на сервере.','Free up server space for uploads and processing.'))
+ if(r.status===413)return msg(t('Хостинг отклонил загрузку. Попробуй ссылку Google Диска.','Host rejected upload. Try a Google Drive link.'))
  if(!r.ok)throw Error(r.status)
  msg('');await refresh();$('history').scrollIntoView({behavior:'smooth'})}
  catch(err){msg(t('Ошибка загрузки. ','Upload failed. ')+err.message)}
@@ -318,14 +316,14 @@ $('editor').onsubmit=async e=>{
 }
 const errors={
  driveAccess:t('Google Диск не отдал файл. Проверь скачивание без входа, лимит Google и доступ по ссылке. Можно выбрать файл с телефона.','Check Drive permissions, quota and public download or choose a file.'),
- driveSize:t('Файл на Диске больше 200 МиБ.','Drive file exceeds 200 MiB.'),
+ driveSize:t('Недостаточно места на сервере для файла с Диска.','Not enough server space for Drive file.'),
  driveTimeout:t('Диск не успел передать видео. Попробуй снова.','Drive timed out. Please retry.'),
  cancelled:t('Остановлено','Stopped'),bounds:t('Начало за пределами видео','Start time is outside the video'),ytFailed:t('YouTube не отдал видео. Проверь время и доступ без входа. Если ролик твой, загрузи исходный файл.','YouTube import failed. Check start time and public access or upload your own file.'),space:t('Мало места на диске','Low disk space'),
  language:t('Не удалось подтвердить русскую речь. Выбери участок с диалогом.','Russian speech not confirmed. Choose a section with dialogue.'),
  model:t('Whisper недоступен. Проверь загрузку модели.','Whisper unavailable. Check model download.'),
  silent:t('Нет распознанной речи. Попробуй другое время начала.','No speech detected. Try a different start time.'),
  background:t('Не удалось открыть нижнее видео. Выбери другой файл.','Cannot read the bottom video. Choose another file.')}
-const status={background:t('Готовлю фон','Preparing background'),importing:t('Загружаю фрагмент…','Importing section…'),unavailable:t('Не удалось получить видео. Проверь доступ без входа и время начала или загрузи файл.','Check public access and start time or upload a file.'),queue:t('В очереди','Queued'),probe:t('Проверка','Checking'),speech:t('Распознавание речи','Transcribing'),analysis:t('Поиск моментов','Finding highlights'),render:t('Монтаж','Rendering'),done:t('Готово','Ready'),error:t('Проверь формат, время начала и длину видео (до 1 часа)','Check format, start time and length (1 hour max)')}
+const status={background:t('Готовлю фон','Preparing background'),importing:t('Загружаю фрагмент…','Importing section…'),unavailable:t('Не удалось получить видео. Проверь доступ без входа и время начала или загрузи файл.','Check public access and start time or upload a file.'),queue:t('В очереди','Queued'),probe:t('Проверка','Checking'),speech:t('Распознавание речи','Transcribing'),analysis:t('Поиск моментов','Finding highlights'),render:t('Монтаж','Rendering'),done:t('Готово','Ready'),error:t('Проверь формат, время начала и длину видео (до 3 часов)','Check format, start time and length (3 hours max)')}
 async function refresh(){
  const r=await fetch('/jobs',{cache:'no-store'});if(!r.ok)throw Error()
  const jobs=await r.json(), key=JSON.stringify(jobs)
