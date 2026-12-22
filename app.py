@@ -23,6 +23,7 @@ import sources
 import delivery
 import drive
 import storage
+import uploads
 from fastapi.responses import JSONResponse
 import ttlogin
 
@@ -32,6 +33,7 @@ pool = ThreadPoolExecutor(max_workers=1)
 root = Path(os.environ.get('CUTVION_HOME',Path.home()/'.cutvion'))
 root.mkdir(mode=0o700, exist_ok=True)
 db = root/'jobs.sqlite'
+app.include_router(uploads.routes(root))
 
 
 @app.exception_handler(storage.OutOfSpace)
@@ -196,7 +198,7 @@ def desk():
 
 @app.get('/health')
 def health():
-    return {'transfers':delivery.enabled(),'version':'1.2','freeMB':shutil.disk_usage(root).free//1024**2,
+    return {'transfers':delivery.enabled(),'version':'1.2.1','freeMB':shutil.disk_usage(root).free//1024**2,
             'media':all(shutil.which(x) is not None for x in ('ffmpeg','ffprobe'))}
 
 
@@ -289,6 +291,72 @@ def split_video(request: Request, style: str, options:Options=Depends(), duratio
                 job['unique']=backgrounds.collect(path,bottom)
             except (ValueError,RuntimeError,zipfile.BadZipFile,EOFError) as exc:
                 raise HTTPException(422,'background') from exc
+        sql('INSERT INTO jobs VALUES (?,?)',(key,json.dumps(job)))
+    except Exception:
+        shutil.rmtree(path,ignore_errors=True)
+        raise
+    pool.submit(process,job,start,duration,count,captions,clean,offset,span,style,russian,interval,options)
+    return {'id':key}
+
+
+@app.post('/uploads/{session}/finish', dependencies=[Depends(uploads.private)])
+def finish_upload(session: uuid.UUID, options:Options=Depends(), style: str | None=None,
+                  duration:int=30, count:int=3, captions:bool=False, russian:bool=False,
+                  start:float | None=None, offset:int=0, span:int=180, manual:bool=False,
+                  interval:int=10, url:str=Body('',embed=True,max_length=2048)):
+    from contextlib import ExitStack
+    from types import SimpleNamespace
+    key=session.hex
+    folder=root/'.uploads'/key
+    if not folder.is_dir():
+        if sql('SELECT 1 FROM jobs WHERE id=?',(key,)):
+            return {'id':key}
+        raise HTTPException(404)
+    batch=uploads.Batch.model_validate_json((folder/'manifest').read_text())
+    if not (bool(url)!=bool(batch.video) and (style=='custom')==bool(batch.bottom)
+            and style in (None,'rings','waves','custom') and interval in (0,5,10,15)
+            and 15<=duration<=90 and 1<=count<=5 and 0<=offset<=604800
+            and span in (90,180,300,1800,3600,7200,engine.MAX_SECONDS)):
+        raise HTTPException(400)
+    job=dict(id=key,stage='queue',progress=1,clips=[])
+    if style:
+        job['style']=style
+    clean=None
+    if url:
+        try:
+            job['provider'],clean=sources.canonical(url.strip())
+        except ValueError:
+            raise HTTPException(400)
+        start=0 if manual else None
+        if manual:
+            span=duration
+    else:
+        offset=0
+    for i,asset in enumerate(batch.files()):
+        part=folder/str(i)
+        if not part.is_file() or part.stat().st_size!=asset.size:
+            raise HTTPException(409,'incomplete')
+    path=root/key
+    try:
+        folder.rename(path)
+    except OSError as exc:
+        raise HTTPException(409) from exc
+    try:
+        (path/'manifest').unlink()
+        if batch.video:
+            (path/'0').rename(path/'source')
+        if batch.bottom:
+            panels=[path/str(i) for i in range(int(bool(batch.video)),len(batch.files()))]
+            with ExitStack() as stack:
+                items=[SimpleNamespace(filename='bg.zip' if asset.archive else 'bg.mp4',
+                         file=stack.enter_context(panel.open('rb')))
+                       for panel,asset in zip(panels,batch.bottom)]
+                try:
+                    job['unique']=backgrounds.collect(path,items)
+                except (ValueError,RuntimeError,zipfile.BadZipFile,EOFError) as exc:
+                    raise HTTPException(422,'background') from exc
+            for panel in panels:
+                panel.unlink()
         sql('INSERT INTO jobs VALUES (?,?)',(key,json.dumps(job)))
     except Exception:
         shutil.rmtree(path,ignore_errors=True)

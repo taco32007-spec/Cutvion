@@ -60,3 +60,42 @@ class Desk(unittest.TestCase):
             self.assertEqual(self.client.get('/health').json()['transfers'],[])
             self.assertEqual(self.client.post('/transfer/'+self.key+'/0/youtube',json={'post':'test'},
                 headers={**self.headers,'X-Confirm-Send':'youtube'}).status_code,409)
+
+    def test_chunked(self):
+        with patch.object(self.app.pool,'submit') as submit:
+            def create(data):
+                r=self.client.post('/uploads',json=data,headers=self.headers)
+                self.assertEqual(r.status_code,200,r.text)
+                return '/uploads/'+r.json()['id']
+            def part(base,index,offset,data):
+                return self.client.put(f'{base}/{index}?offset={offset}',content=data,headers=self.headers)
+            def finish(base,query='',url=''):
+                return self.client.post(base+'/finish?'+query,headers=self.headers,json={'url':url})
+            self.assertEqual(self.client.post('/uploads',json={'video':{'size':6}}).status_code,403)
+            for style in ('','rings','custom'):
+                custom=style=='custom'
+                base=create(dict(video=dict(size=6),bottom=[dict(size=3)] if custom else []))
+                query='style='+style if style else ''
+                self.assertEqual(part(base,0,1,b'bad').status_code,409)
+                for _ in range(2):
+                    self.assertEqual(part(base,0,0,b'abc').json(),{'next':3})
+                self.assertEqual(part(base,0,0,b'bad').status_code,409)
+                self.assertEqual(finish(base,query).status_code,409)
+                self.assertEqual(part(base,0,3,b'def').status_code,200)
+                if custom:
+                    self.assertEqual(part(base,1,0,b'xyz').status_code,200)
+                r=finish(base,query)
+                self.assertEqual(r.status_code,200,r.text)
+                folder=self.app.root/r.json()['id']
+                self.assertEqual((folder/'source').read_bytes(),b'abcdef')
+                if custom:
+                    self.assertEqual((folder/'panel-0').read_bytes(),b'xyz')
+                self.assertEqual(finish(base,query).json(),r.json())
+            self.assertEqual(submit.call_count,3)
+            base=create(dict(bottom=[dict(size=3)]))
+            self.assertEqual(part(base,0,0,b'xyz').status_code,200)
+            self.assertEqual(finish(base,'style=custom','https://youtu.be/abcdefghijk').status_code,200)
+            base=create(dict(video=dict(size=5000000)))
+            self.assertEqual(part(base,0,0,bytes(4194305)).status_code,413)
+            self.client.delete(base,headers=self.headers)
+            self.assertEqual(part(base,0,0,b'abc').status_code,404)

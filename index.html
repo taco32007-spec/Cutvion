@@ -55,7 +55,7 @@ dialog::backdrop{background:#070611db}
 #history article>a{margin-top:12px;background:#30234e}
 @media(max-width:500px){main{padding:14px}form,article{padding:14px}form{gap:4px}.clips{grid-template-columns:1fr}#source{max-width:65%}input,textarea,select{font-size:16px}h1{font-size:32px}}
 </style>
-<main><header><b><i>◢◤</i> Cutvion <small>1.2</small></b><button class="tiny" id="lang">EN</button></header>
+<main><header><b><i>◢◤</i> Cutvion <small>1.2.1</small></b><button class="tiny" id="lang">EN</button></header>
 <h1 data-en="Stream to clips">Из стрима в клипы</h1>
 <div class="row"><small id="server"></small><button class="tiny" id="jump" data-en="My clips ↓">Мои клипы ↓</button></div>
 <details class="box" id="tt"><summary>TikTok · <span id="ttBadge" data-en="Connect account">Подключить аккаунт</span></summary>
@@ -134,7 +134,7 @@ dialog::backdrop{background:#070611db}
 <input id="preset" placeholder="Название шаблона" maxlength="40"><button type="button" class="tiny" id="storeStyle" data-en="Save">Сохранить</button>
 <div id="templates"></div></details>
 <p><button class="primary" data-en="Create clips  ↗">Создать клипы  ↗</button></p><small>9:16 · 720 × 1280 · MP4</small></div></form>
-<p id="msg" role="status"></p><h2 data-en="My clips">Мои клипы</h2>
+<progress id="progress" hidden max="1" value="0" style="width:100%;accent-color:#9560fa" aria-label="Загрузка"></progress><p id="msg" role="status"></p><h2 data-en="My clips">Мои клипы</h2>
 <details class="box" id="planner"><summary data-en="Publishing plan">План публикаций</summary>
 <p data-en="Personal reminders only. Posting is manual.">Здесь хранятся твои планы. Публиковать нужно вручную.</p>
 <div id="plan"></div></details><section id="history"></section></main>
@@ -268,6 +268,53 @@ initDesk()
 $('here').onclick=()=>$('start').value=$('preview').currentTime.toFixed(2)
 $('duration').oninput=e=>$('num').textContent=e.target.value
 const headers={'X-Cutvion':'1'}
+async function uploadParts(videoFile, backgrounds, url, params){
+ const describe=f=>({size:f.size,archive:/\.zip$/i.test(f.name||'')})
+ const files=videoFile?[videoFile,...backgrounds]:backgrounds
+ const total=files.reduce((n,f)=>n+f.size,0)
+ if(files.some(f=>!f.size))throw Error(t('Пустой файл','Empty file'))
+ const jsonHeaders={...headers,'Content-Type':'application/json'}
+ const open=await fetch('/uploads',{method:'POST',headers:jsonHeaders,
+   body:JSON.stringify({video:videoFile?{size:videoFile.size}:null,bottom:backgrounds.map(describe)})})
+ if(!open.ok)return open
+ const {id}=await open.json()
+ if(!/^[a-f0-9]{32}$/.test(id))throw Error(t('Проверь вход в GitHub','Check GitHub sign-in'))
+ const base='/uploads/'+id
+ let sent=0, size=4*1024*1024, finished=false
+ const show=()=>{ $('progress').value=sent/total
+  msg(t('Загрузка ','Uploading ')+Math.floor(100*sent/total)+'% · '+(sent/1048576).toFixed(1)+' / '+(total/1048576).toFixed(1)+t(' МБ. Оставь вкладку открытой.',' MB. Keep this tab open.')) }
+ $('progress').hidden=false
+ try{
+  show()
+  for(const [index,file] of files.entries()){
+   let offset=0, retries=0
+   while(offset<file.size){
+    const end=Math.min(offset+size,file.size)
+    let r
+    try{
+     r=await fetch(base+'/'+index+'?offset='+offset,{method:'PUT',headers:{...headers,'Content-Type':'application/octet-stream'},body:file.slice(offset,end)})
+     if(r.status===413&&size>256*1024){size/=2;continue}
+     if([408,429,500,502,503,504].includes(r.status))throw Error('HTTP '+r.status)
+     if(!r.ok)return r
+     if((await r.json()).next!==end)throw Error(t('Проверь вход в GitHub','Check GitHub sign-in'))
+    }catch(err){
+     if(++retries>3)throw err
+     msg(t('Повторяю загрузку части','Retrying chunk')+' · '+retries+'/3')
+     await new Promise(resolve=>setTimeout(resolve,1000*2**(retries-1)))
+     continue
+    }
+    retries=0;sent+=end-offset;offset=end;show()
+   }
+  }
+  msg(t('Собираю файлы…','Preparing files…'))
+  const result=await fetch(base+'/finish?'+params,{method:'POST',headers:jsonHeaders,body:JSON.stringify({url})})
+  finished=result.ok
+  return result
+ }finally{
+  $('progress').hidden=true
+  if(!finished)fetch(base,{method:'DELETE',headers}).catch(()=>{})
+ }
+}
 $('editor').onsubmit=async e=>{
  e.preventDefault();const remote=online()
  if((!video&&!remote)||busy)return
@@ -290,20 +337,22 @@ $('editor').onsubmit=async e=>{
  if(remote){p.set('offset',parts.reduce((s,n)=>60*s+Number(n),0));p.set('span',$('span').value);p.set('manual',$('mode').value==='manual')}
  msg(t('Создаю задачу…','Creating job…'))
  try{
- let endpoint=remote?'/import?':'/jobs?', body=remote?JSON.stringify({url:$('link').value}):video
- let requestHeaders=remote?{...headers,'Content-Type':'application/json'}:headers
+ const url=remote?$('link').value:''
+ let files=[]
  if(splitMode()){
-  endpoint='/split?';body=new FormData();requestHeaders=headers
-  p.set('interval',$('interval').value);p.set('style',$('style').value);p.set('russian',$('russian').checked)
-  if(remote)body.append('url',$('link').value);else body.append('video',video)
+  p.set('interval',$('interval').value);p.set('style',$('style').value)
   if($('style').value==='custom'){
-   const files=[...$('bottom').files,...savedFiles.filter((f,i)=>$('saved'+i)?.checked)]
+   files=[...$('bottom').files,...savedFiles.filter((f,i)=>$('saved'+i)?.checked)]
    if(!files.length)return msg(t('Выбери файлы фона или архив','Select background files or ZIP'))
    if(files.length>12)return msg(t('До 12 файлов','Max 12 files'))
-   for(const bg of files)body.append('bottom',bg)
   }
  }
- const r=await fetch(endpoint+p,{method:'POST',headers:requestHeaders,body})
+ let r
+ if(!remote||files.length)r=await uploadParts(remote?null:video,files,url,p)
+ else if(splitMode()){
+  const body=new FormData();body.append('url',url)
+  r=await fetch('/split?'+p,{method:'POST',headers,body})
+ }else r=await fetch('/import?'+p,{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({url})})
  if(r.status===422&&(await r.clone().json()).detail==='background')return msg(t('Проверь ZIP и лимиты. Нужны видео MP4, MOV, WebM или MKV.','Check ZIP and limits. Include MP4, MOV, WebM or MKV.'))
  if($('source').value==='drive'&&[400,422].includes(r.status))return msg(t('Нужна ссылка на один видеофайл Google Диска. Проверь время начала.','Use a single Drive video file link and check the start time.'))
  if(remote&&[400,422].includes(r.status))return msg(t('Проверь время и ссылку на отдельное видео Twitch, VK, RUTUBE, Bilibili, ADN или YouTube.','Check time and single video URL on Twitch, VK, RUTUBE, Bilibili, ADN or YouTube.'))
