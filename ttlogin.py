@@ -82,7 +82,7 @@ def access():
 
 @router.get('/status')
 def status():
-    return JSONResponse(dict(ready=configured(),connected=active(),manual=bool(os.getenv('CUTVION_TIKTOK_TOKEN')),
+    return JSONResponse(dict(ready=configured(),connected=active(),direct=active() and 'video.publish' in read().get('scope','').split(','),manual=bool(os.getenv('CUTVION_TIKTOK_TOKEN')),
                              callback=redirect_uri()),headers={'Cache-Control':'no-store'})
 
 
@@ -92,7 +92,7 @@ def validate(req):
 
 
 @router.post('/start')
-def start(request:Request):
+def start(request:Request,direct:bool=False):
     validate(request)
     if not configured():
         raise HTTPException(409)
@@ -102,7 +102,7 @@ def start(request:Request):
             if pending[k]<time.time():
                 del pending[k]
         pending[state]=time.time()+600
-    args=dict(client_key=config()['client_key'],response_type='code',scope='user.info.basic,video.upload'+(',video.publish' if os.getenv('CUTVION_DIRECT')=='1' else ''),
+    args=dict(client_key=config()['client_key'],response_type='code',scope='user.info.basic,video.upload'+(',video.publish' if direct or os.getenv('CUTVION_DIRECT')=='1' else ''),
               redirect_uri=redirect_uri(),state=state)
     res=JSONResponse({'url':'https://www.tiktok.com/v2/auth/authorize/?'+urlencode(args)},
                      headers={'Cache-Control':'no-store'})

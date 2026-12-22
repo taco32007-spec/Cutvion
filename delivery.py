@@ -23,7 +23,7 @@ def creator(client,token):
     result=client.post('https://open.tiktokapis.com/v2/post/publish/creator_info/query/',
         headers={'Authorization':'Bearer '+token},json={}).raise_for_status().json()
     data=result['data']
-    return {k:data[k] for k in ('creator_username','privacy_level_options','max_video_post_duration_sec')}
+    return {k:data[k] for k in ('creator_username','creator_nickname','privacy_level_options','max_video_post_duration_sec')}
 
 
 def transfer(client,kind,file,post,*,direct=None):

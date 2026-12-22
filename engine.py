@@ -41,9 +41,9 @@ def levels(folder, total):
 
 
 @lru_cache(maxsize=1)
-def model():
+def model(name="small"):
     from faster_whisper import WhisperModel
-    return WhisperModel('tiny', device='cpu', compute_type='int8', cpu_threads=2)
+    return WhisperModel(name, device='cpu', compute_type='int8', cpu_threads=2)
 
 
 def select_russian(folder):
@@ -64,7 +64,7 @@ class LanguageError(Exception):
     pass
 
 
-def speech(folder, russian=False, total=MAX_SECONDS, progress=None):
+def speech(folder, russian=False, total=MAX_SECONDS, progress=None, quality="small"):
     # Bound Whisper memory independently of the length of the recording.
     result=[]
     confirmed=False
@@ -76,7 +76,8 @@ def speech(folder, russian=False, total=MAX_SECONDS, progress=None):
                 '-t',str(span),'-ar','16000','-ac','1','-f','f32le','-',folder=folder)
         if not raw:
             break
-        segments,info=model().transcribe(np.frombuffer(raw,dtype=np.float32), beam_size=3,
+        segments,info=model(quality).transcribe(np.frombuffer(raw,dtype=np.float32), beam_size=5 if quality=="small" else 3,
+            condition_on_previous_text=False,
             vad_filter=True, word_timestamps=True, language='ru' if confirmed else None)
         groups=group_words(segments)
         if russian and not confirmed:
@@ -97,7 +98,7 @@ def group_words(segments):
         chunk=[]
         for w in segment.words:
             if chunk and (len(''.join(i.word for i in chunk)+w.word)>19
-                          or w.start-chunk[-1].end>.45 or len(chunk)>=4):
+                          or chunk[-1].word.rstrip().endswith((".","!","?","…")) or w.start-chunk[-1].end>.45 or len(chunk)>=4):
                 groups.append((chunk[0].start,chunk[-1].end,''.join(i.word for i in chunk).strip()))
                 chunk=[]
             chunk.append(w)
@@ -189,3 +190,51 @@ def render(folder, name, start, length, words, split=False, playlist=None, sourc
         '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast',
         '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', name, folder=folder)
     return bool(lines)
+
+
+@lru_cache(maxsize=1)
+def vision_model():
+    import onnxruntime as ort
+    from huggingface_hub import hf_hub_download
+    options=ort.SessionOptions()
+    options.intra_op_num_threads=2
+    path=hf_hub_download('onnx-community/mobilenet_v2_1.0_224','onnx/model.onnx')
+    return ort.InferenceSession(path,options,providers=['CPUExecutionProvider'])
+
+
+def visual_scores(folder,total,progress=None):
+    """Compare successive frames and MobileNet class distributions, in bounded batches."""
+    try:
+        net=vision_model()
+    except Exception:
+        net=None
+    last=previous=None
+    scores=[]
+    for offset in range(0,math.ceil(total),60):
+        if progress:
+            progress(offset/total)
+        span=min(60,total-offset)
+        raw=run('ffmpeg','-v','error','-threads','2',*INPUT,'-ss',str(offset),'-i','source',
+                '-t',str(span),'-an','-vf','fps=1,scale=224:224','-pix_fmt','rgb24',
+                '-f','rawvideo','-',folder=folder,timeout=180)
+        frames=np.frombuffer(raw,np.uint8).reshape(-1,224,224,3)
+        for i in range(math.ceil(span)):
+            if i>=len(frames):
+                scores.append(0.)
+                continue
+            frame=frames[i].astype(np.float32)/127.5-1
+            delta=0. if last is None else float(np.mean(np.abs(frame-last)))
+            last=frame
+            novelty=0.
+            if net is not None and (offset+i)%3==0:
+                try:
+                    logits=net.run(None,{net.get_inputs()[0].name:frame.transpose(2,0,1)[None]})[0].flatten()
+                    p=np.exp(logits-logits.max())
+                    p/=p.sum()
+                    if previous is not None:
+                        novelty=float(np.abs(p-previous).sum())/2
+                    previous=p
+                except Exception:
+                    net=None
+            scores.append(min(delta*6,3.)+3*novelty)
+    return scores,net is not None

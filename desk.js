@@ -186,6 +186,7 @@ function clipTools(card,j,i,copy){
  card.oninput=()=>{result.textContent=t('Есть правки · сохрани черновик','Unsaved changes');verify()};verify()
  card.append(save,result,details,check)
  transferControls(card,id,copy,result)
+ if(transfers.includes("tiktok"))seriesTools(card,j,i)
  if(navigator.share&&navigator.canShare){
   const share=action(t('Подготовить к отправке','Prepare to share'),async()=>{
    share.disabled=true
@@ -232,9 +233,15 @@ async function setupTikTok(){
   const data=await call('status')
   const ready=data.ready&&data.callback===location.origin+'/auth/tiktok/callback'
   $('ttUri').value=data.callback||location.origin+'/auth/tiktok/callback'
+  if(ready&&!data.direct){
+   actions.append(action(t('Подключить прямую публикацию','Enable Direct Post'),async()=>{
+    try{location.assign((await call('start?direct=true')).url)}catch{status.textContent=t('Ошибка входа TikTok','TikTok login failed')}
+   }))
+  }
   if(data.connected){
    $('ttBadge').textContent=t('Подключено','Connected')
-   status.textContent=t('Клипы отправляются во входящие TikTok только после подтверждения. Публикация в приложении.','Confirm each transfer, then publish from your TikTok inbox.')
+   status.textContent=data.direct?t('Прямая публикация подключена. В тестовом режиме видео видны только тебе.','Direct Post enabled. Test posts are private.'):t('Доступны входящие. Для прямой публикации нужно разрешение video.publish.','Inbox available. Direct Post requires video.publish.')
+   if(answer==='failed'||answer==='ok'&&!data.direct)status.textContent+=t(' Право прямой публикации не получено.',' Direct Post permission not granted.')
    actions.append(action(t('Отключить TikTok','Disconnect TikTok'),async()=>{
     if(!confirm(t('Отключить аккаунт от Cutvion?','Disconnect TikTok?')))return
     try{
@@ -259,10 +266,10 @@ async function setupTikTok(){
  }catch{status.textContent=t('Проверь соединение и обнови страницу','Refresh to check connection')}
 }
 
-function seriesTools(article,j){
+function seriesTools(article,j,part=null){
  const box=element('section'),panel=element('div'),status=element('small')
  box.className='series';status.setAttribute('role','status')
- const open=action(t('Выложить все в TikTok','Post all to TikTok')+' · '+j.clips.length,async()=>{
+ const open=action(part!==null?t('Выложить этот клип в TikTok','Post this clip to TikTok'):t('Выложить все в TikTok','Post all to TikTok')+' · '+j.clips.length,async()=>{
   if(!transfers.includes('tiktok')){
    $('tt').open=true;$('tt').scrollIntoView();return
   }
@@ -271,16 +278,21 @@ function seriesTools(article,j){
    const r=await fetch('/series/'+j.id,{headers,cache:'no-store'})
    if(!r.ok)throw Error()
    const {creator,sent}=await r.json()
+   if(part!==null&&!creator){
+    status.textContent=t('В разделе TikTok подключи прямую публикацию. Пока можно отправить клип во входящие.','Enable Direct Post under TikTok, or send to inbox.')
+    panel.append(action(t('Настройки TikTok','TikTok settings'),()=>{$('tt').open=true;$('tt').scrollIntoView()}))
+    return
+   }
    const mode=creator?'direct':'inbox'
    const records=sent.filter(row=>row[1]===mode)
    const pending=records.filter(row=>row[2]==='pending').map(row=>row[0]+1)
-   const ids=j.clips.map((_,i)=>i).filter(i=>!records.some(row=>row[0]===i))
+   const ids=j.clips.map((_,i)=>i).filter(i=>(part===null||part===i)&&!records.some(row=>row[0]===i))
    status.textContent=''
    if(pending.length)panel.append(element('p',t('Проверь в TikTok. Пропущены клипы с неизвестным результатом № ','Check TikTok. Skipped unconfirmed clips #')+pending.join(', ')))
    if(!ids.length){status.textContent=t('Новых клипов для отправки нет.','No new clips to send.');return}
    let visibility
    if(creator){
-    panel.append(element('b','TikTok @'+creator.creator_username))
+    panel.append(element('b',creator.creator_nickname+' · @'+creator.creator_username))
     const levels={PUBLIC_TO_EVERYONE:t('Все','Everyone'),MUTUAL_FOLLOW_FRIENDS:t('Друзья','Friends'),FOLLOWER_OF_CREATOR:t('Подписчики','Followers'),SELF_ONLY:t('Только я','Only me')}
     visibility=select({'':t('Кто увидит видео?','Who can watch?'),...Object.fromEntries(creator.privacy_level_options.map(k=>[k,levels[k]||k]))},'')
     panel.append(visibility,element('small',t('Только для нерекламных видео. Комментарии, дуэты и сшивание отключены. Проверь клипы и описания ниже. Публикуя, ты принимаешь условия TikTok об использовании музыки.','Non-commercial videos only. Comments, Duet and Stitch disabled. Review videos and captions below. By posting you agree to TikTok’s Music Usage Confirmation.')))
@@ -294,12 +306,12 @@ function seriesTools(article,j){
    const send=action((creator?t('Опубликовать','Publish'):t('Во входящие TikTok','Send to TikTok inbox'))+' · '+queue.length,async()=>{
     if(creator&&!visibility.value)return
     const target=creator?'@'+creator.creator_username+' · '+visibility.selectedOptions[0].textContent:t('Входящие TikTok','TikTok inbox')
-    const cards=article.querySelectorAll('.clips>div')
+    const cards=article.closest('article').querySelectorAll('.clips>div')
     const items=queue.map(i=>({i,post:creator?(cards[i]?.querySelector('textarea')?.value??noteFor(j,i).post):''}))
     if(items.some(x=>x.post.length>2200)){status.textContent=t('Сократи описания до 2200 символов.','Limit captions to 2200 characters.');return}
     if(!confirm(target+'\n'+t('Отправить исходные MP4 по порядку? Клипы № ','Send original MP4 files in order? Clips #')+queue.map(i=>i+1).join(', ')+'\n'+t('Оставь вкладку открытой.','Keep this tab open.')))return
     open.disabled=send.disabled=true;stop.hidden=false
-    const del=article.querySelector('.row button')
+    const del=article.closest('article').querySelector('.row button')
     if(del)del.disabled=true
     if(visibility)visibility.disabled=true
     let count=0

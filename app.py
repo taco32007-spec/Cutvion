@@ -73,7 +73,8 @@ for key, data in sql('SELECT id,data FROM jobs'):
 
 class Options:
     def __init__(self, series:bool=False, hook:bool=False, trim:bool=False, smart:bool=False,
-                 color:str='#FFD04A', size:int=12, position:int=172, top:int=640):
+                 color:str='#FFD04A', size:int=12, position:int=172, top:int=640, quality:Literal["tiny","small"]="small", vision:bool=True):
+        self.quality,self.vision=quality,vision
         import re
         if not re.fullmatch('#[0-9A-Fa-f]{6}',color) or not 8<=size<=20 or not 15<=position<=235 or top not in (512,640,768):
             raise HTTPException(400)
@@ -126,7 +127,13 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
         if (captions or russian or opt.hook or opt.smart or opt.series) and audio:
             save('speech', 12)
             try:
-                words = engine.speech(path,russian,total,lambda f:save('speech',12+int(28*f)))
+                job['model']=opt.quality
+                if opt.quality=='small':
+                    try:
+                        engine.model('small')
+                    except Exception:
+                        job['model']='tiny'
+                words = engine.speech(path,russian,total,lambda f:save('speech',12+int(28*f)),job['model'])
             except Cancelled:
                 raise
             except engine.LanguageError:
@@ -140,10 +147,21 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
         if captions and not words and not job.get('warning'):
             job['warning'] = 'silent'
         save('analysis', 40)
+        visuals=[]
+        if opt.vision and (opt.series or start is None):
+            try:
+                visuals,neural=engine.visual_scores(path,total,lambda f:save('analysis',40+int(4*f)))
+                job['vision']='MobileNet V2' if neural else 'motion'
+            except Cancelled:
+                raise
+            except Exception:
+                job['vision']='off'
         if opt.series:
-            windows=studio.chapters(total,words,opt.smart)
+            windows=studio.chapters(total,words,opt.smart,visuals)
         elif start is None:
             volume = engine.levels(path,total) if audio else []
+            if visuals:
+                volume=[(volume[i] if i<len(volume) else 0)+v for i,v in enumerate(visuals)]
             starts = engine.highlights(volume, words, total, duration, count)
             windows=[(t,studio.smart_end(t,t+duration,words) if opt.smart else t+duration) for t in starts]
         else:
@@ -199,7 +217,7 @@ def desk():
 
 @app.get('/health')
 def health():
-    return {'transfers':delivery.enabled(),'version':'1.3.0','freeMB':shutil.disk_usage(root).free//1024**2,
+    return {'transfers':delivery.enabled(),'version':'1.4.0','freeMB':shutil.disk_usage(root).free//1024**2,
             'media':all(shutil.which(x) is not None for x in ('ffmpeg','ffprobe'))}
 
 

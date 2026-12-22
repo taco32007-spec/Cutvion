@@ -20,3 +20,25 @@ class TestVideo(unittest.TestCase):
             self.assertTrue(engine.render(folder,'clip.mp4',1,2,[(1,3,'Проверка')]))
             self.assertIn(b'720x1280',engine.run('ffprobe','-v','error','-show_entries',
                       'stream=width,height','-of','csv=s=x:p=0','clip.mp4',folder=d))
+
+    def test_motion_fallback(self):
+        from unittest.mock import patch
+        raw=bytes(224*224*3)+bytes([255])*(224*224*3)
+        with patch.object(engine,'vision_model',side_effect=ImportError),patch.object(engine,'run',return_value=raw):
+            scores,neural=engine.visual_scores('.',2)
+            self.assertFalse(neural)
+            self.assertEqual(scores,[0.,3.])
+
+    def test_neural_scene(self):
+        from unittest.mock import patch
+        import numpy as np
+        with patch.object(engine,'vision_model') as model,patch.object(engine,'run',return_value=bytes(224*224*3*4)):
+            model.return_value.run.side_effect=[[np.array([10.,0.])],[np.array([0.,10.])]]
+            scores,neural=engine.visual_scores('.',4)
+            self.assertTrue(neural)
+            self.assertGreater(scores[3],2.)
+
+    def test_caption_sentence(self):
+        from types import SimpleNamespace as S
+        words=[S(word=' Да!',start=0,end=.5),S(word=' Правда?',start=.5,end=1)]
+        self.assertEqual(len(engine.group_words([S(words=words)])),2)

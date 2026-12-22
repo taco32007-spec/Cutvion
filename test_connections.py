@@ -107,3 +107,9 @@ class Login(TestCase):
         self.assertFalse(ttlogin.active())
         with patch.dict(os.environ,{'CUTVION_TIKTOK_SECRET':''}):
             self.assertEqual(self.client.post(self.prefix+'start',headers=self.auth).status_code,409)
+
+    def test_direct_is_opt_in(self):
+        for suffix,direct in [('',False),('?direct=true',True)]:
+            data=self.client.post(self.prefix+'start'+suffix,headers=self.auth).json()
+            scope=parse_qs(urlsplit(data['url']).query)['scope'][0].split(',')
+            self.assertEqual('video.publish' in scope,direct)

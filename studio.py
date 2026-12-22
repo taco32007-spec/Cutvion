@@ -5,7 +5,7 @@ from pathlib import Path
 import engine
 
 
-def chapters(total, words, smart=True):
+def chapters(total, words, smart=True, visuals=()):
     points=[0.]
     while total-points[-1]>70:
         left=points[-1]
@@ -15,6 +15,10 @@ def chapters(total, words, smart=True):
         ends=[(abs(b-target)-(5 if s.endswith(('?', '!', '…')) else 0),b)
               for a,b,s in words if left+50<=b<=min(total-15,left+70)
               and s.endswith(('.','?','!','…'))]
+        if smart and visuals:
+            for sec in range(max(1,int(target)-5),min(len(visuals),int(target)+6)):
+                if left+50<=sec<=min(total-15,left+70) and visuals[sec]>1 and not any(a<sec<b for a,b,_ in words):
+                    ends.append((abs(sec-target)+2-visuals[sec],sec))
         points.append(min(ends)[1] if smart and ends else target)
     return list(zip(points,points[1:]+[total]))
 
@@ -29,7 +33,12 @@ def copy_for(words,number):
     text=' '.join(s for _,_,s in words)
     tags=Counter(w for w in re.findall(r'[^\W\d_]{5,}',text.lower()) if w not in
                  {'который','когда','только','чтобы','тогда','сейчас','потому','очень','просто','потом'})
-    caption=' '.join(re.split(r'(?<=[.!?])\s+',text)[:2])
+    sentences=re.split(r'(?<=[.!?…])\s+',text)
+    def relevance(line):
+        keys=set(re.findall(r'[^\W\d_]{5,}',line.lower()))
+        return (sum(min(3,tags[k]) for k in keys)/max(1,len(line)**.5)
+                +.6*line.endswith(('?','!'))+.4*(18<=len(line)<=140))
+    caption=max(sentences,key=relevance)
     if len(caption)>180:
         caption=caption[:180].rsplit(' ',1)[0]+'…'
     return f'Часть {number}'+(' · '+caption if caption else '')+'\n\n#shorts '+ ' '.join('#'+w for w,_ in tags.most_common(3))

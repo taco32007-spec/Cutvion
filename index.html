@@ -56,7 +56,7 @@ dialog::backdrop{background:#070611db}
 .series{margin:14px 0}.series button,.series select{width:100%;margin:6px 0}.series>button,.series div button:first-of-type{background:#7951de;color:white;font-weight:700;padding:14px}.series small{display:block;overflow-wrap:anywhere}.series [hidden]{display:none}
 @media(max-width:500px){main{padding:14px}form,article{padding:14px}form{gap:4px}.clips{grid-template-columns:1fr}#source{max-width:65%}input,textarea,select{font-size:16px}h1{font-size:32px}}
 </style>
-<main><header><b><i>◢◤</i> Cutvion <small>1.3.0</small></b><button class="tiny" id="lang">EN</button></header>
+<main><header><b><i>◢◤</i> Cutvion <small>1.4.0</small></b><button class="tiny" id="lang">EN</button></header>
 <h1 data-en="Stream to clips">Из стрима в клипы</h1>
 <div class="row"><small id="server"></small><button class="tiny" id="jump" data-en="My clips ↓">Мои клипы ↓</button></div>
 <details class="box" id="tt"><summary>TikTok · <span id="ttBadge" data-en="Connect account">Подключить аккаунт</span></summary>
@@ -121,7 +121,9 @@ dialog::backdrop{background:#070611db}
 <div id="manual" hidden><label class="row"><span data-en="Start in seconds">Начало, сек.</span><input id="start" type="number" value="0" min="0" step="0.01" style="width:115px"></label><button class="tiny" type="button" id="here" data-en="Use player position">Взять время из плеера</button></div>
 <div id="lengthBlock"><label class="row"><span data-en="Length in seconds">Длительность, сек.</span><b id="num">30</b></label><input id="duration" type="range" min="15" max="90" value="30"></div><p id="seriesInfo" hidden data-en="Split the whole upload or imported section in order.">Весь файл или выбранный участок по ссылке будет разбит на последовательные части.</p>
 <label><input id="cc" type="checkbox" checked> <span data-en="Speech analysis & captions">Автосубтитры</span></label>
-<small data-en="Audio peaks by default. Whisper downloads on first use.">Для проверки речи и субтитров при первом запуске загрузится Whisper.</small>
+<label class="row"><span data-en="Speech recognition">Распознавание речи</span><select id="quality"><option value="small" data-en="Small · accurate">Small · точнее</option><option value="tiny" data-en="Tiny · fast">Tiny · быстрее</option></select></label>
+<label><input id="vision" type="checkbox" checked> <span data-en="Scene analysis · MobileNet V2">Анализ сцен · MobileNet V2</span></label>
+<small data-en="Auto and series modes use frame changes. Models download on first use. Small takes longer.">В авторежиме и сериях учитываем смены кадров. Модели загрузятся при первом запуске. Whisper Small работает дольше.</small>
 <details class="box"><summary data-en="Auto editing">Автомонтаж</summary>
 <label><input type="checkbox" id="hook"> <span data-en="Open with an expressive line">Хук из яркой реплики</span></label>
 <label><input type="checkbox" id="trim"> <span data-en="Shorten silent pauses over 1 s">Сократить тишину от секунды</span></label>
@@ -330,7 +332,7 @@ $('editor').onsubmit=async e=>{
  const parts=$('offset').parentElement.hidden?['0']:$('offset').value.trim().split(':')
  if(remote&&(parts.length>3||parts.some((v,i)=>!/^\d+$/.test(v)||(i>0&&+v>=60))))return msg(t('Укажи время, например 01:05:20','Use a time like 01:05:20'))
  busy=true;const btn=document.querySelector('.primary');btn.disabled=true
- let p=new URLSearchParams({count:$('count').value,duration:$('duration').value,captions:$('cc').checked})
+ let p=new URLSearchParams({quality:$('quality').value,vision:$('vision').checked,count:$('count').value,duration:$('duration').value,captions:$('cc').checked})
  for(const id of ['hook','trim','smart'])p.set(id,$(id).checked)
  p.set('russian',$('russian').checked);p.set('series',$('mode').value==='series')
  p.set('color',$('accent').value);p.set('top',$('ratio').value);p.set('size',$('size').value);p.set('position',$('position').value)
@@ -394,6 +396,11 @@ async function refresh(){
  article.innerHTML='<div class="row"><b>'+(j.provider?j.provider+' · ':'')+(errors[j.provider==='YouTube'&&j.reason==='unavailable'?'ytFailed':j.reason]||status[j.reason==='unavailable'?'unavailable':j.stage])+'</b>'+(finished?'<button class="tiny">'+t('Удалить','Delete')+'</button>':'<small>'+j.progress+'%</small>')+'</div>'
  if(!finished)article.innerHTML+='<progress max="100" value="'+j.progress+'"></progress>'
  if(j.warning)article.innerHTML+='<p>'+ (j.warning==='model'?t('Whisper недоступен. Без субтитров.','Whisper unavailable. No captions.'):t('Речь не найдена.','No speech detected.'))+'</p>'
+ if(j.model||j.vision){
+  const info=document.createElement('small')
+  info.textContent=[j.model&&!j.warning?'Whisper '+j.model:'',j.vision==='motion'?t('Движение без нейросети','Motion only'):j.vision==='off'?t('Анализ сцен недоступен','Scene analysis unavailable'):j.vision].filter(Boolean).join(' · ')
+  article.append(info)
+ }
  jobTools(article,j,finished)
  if(j.reason==='unavailable'||j.reason?.startsWith('drive')){
   const upload=document.createElement('button')
@@ -423,14 +430,14 @@ async function refresh(){
  })
 }
 async function poll(){try{await refresh()}catch{last='';msg(t('Проверяю соединение…','Reconnecting…'))}setTimeout(poll,2500)}
-const keys=['layout','style','ratio','accent','size','position','interval','cc','russian','hook','smart','trim','mode','duration','count']
+const keys=['quality','vision','layout','style','ratio','accent','size','position','interval','cc','russian','hook','smart','trim','mode','duration','count']
 let templates=JSON.parse(localStorage.getItem('cutvion.styles')||'[]')
 function showStyles(){
  $('templates').replaceChildren()
  templates.forEach(({name,data},idx)=>{
   const use=document.createElement('button'),del=document.createElement('button')
   use.type=del.type='button';use.textContent=name;del.textContent='×'
-  use.onclick=()=>{for(const k of keys)$(k)[$(k).type==='checkbox'?'checked':'value']=data[k]
+  use.onclick=()=>{for(const k of keys)if(k in data)$(k)[$(k).type==='checkbox'?'checked':'value']=data[k]
    panels();sync();$('duration').oninput({target:$('duration')});$('preset').value=name}
   del.onclick=()=>{templates.splice(idx,1);localStorage.setItem('cutvion.styles',JSON.stringify(templates));showStyles()}
   $('templates').append(use,del)
