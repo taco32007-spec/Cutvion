@@ -99,3 +99,36 @@ class Desk(unittest.TestCase):
             self.assertEqual(part(base,0,0,bytes(4194305)).status_code,413)
             self.client.delete(base,headers=self.headers)
             self.assertEqual(part(base,0,0,b'abc').status_code,404)
+
+    def test_interrupted_series(self):
+        app=self.app
+        (self.path/'source').write_bytes(b'original')
+        self.job.update(stage='queue',clips=[])
+        url='/resume/'+self.key
+        calls=[]
+        def render(folder,name,*args):
+            calls.append(name)
+            (folder/name).write_bytes(b'clip')
+            if len(calls)==2:
+                raise KeyboardInterrupt
+        with patch.object(app.engine,'inspect_video',return_value=(5400,False)), \
+             patch.object(app.engine,'render',side_effect=render):
+            with self.assertRaises(KeyboardInterrupt):
+                app.process(self.job,None,30,1,False,options=app.Options(series=True,smart=True,vision=False))
+            app.recover()
+            app.recover()
+            data=self.client.get('/jobs').json()[0]
+            self.assertEqual((data['parts'],len(data['clips']),data['reason']),(90,1,'interrupted'))
+            self.assertEqual(self.client.post(url).status_code,403)
+            with patch.object(app.pool,'submit') as submit:
+                self.assertEqual(self.client.post(url,headers=self.headers).status_code,200)
+                self.assertEqual(self.client.post(url,headers=self.headers).status_code,409)
+                fn,*args=submit.call_args.args
+                with patch.object(app.studio,'chapters',side_effect=AssertionError):
+                    fn(*args,**submit.call_args.kwargs)
+            done=self.client.get('/jobs').json()[0]
+            self.assertEqual((done['stage'],len(done['clips'])),('done',90))
+            self.assertEqual(calls.count('clean-0.mp4'),1)
+            self.assertEqual(calls.count('clean-1.mp4'),2)
+            self.assertFalse((self.path/'source').exists())
+            self.assertFalse((self.path/'resume.json').exists())

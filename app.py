@@ -60,15 +60,31 @@ stopping=set()
 sql('CREATE TABLE IF NOT EXISTS sends (job TEXT, part INTEGER, mode TEXT, state TEXT, PRIMARY KEY(job,part,mode))')
 sql('CREATE TABLE IF NOT EXISTS drafts (job TEXT, part INTEGER, data TEXT, PRIMARY KEY(job,part))')
 sql('CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, data TEXT)')
-for key, data in sql('SELECT id,data FROM jobs'):
-    old = json.loads(data)
-    if old['stage'] not in ('done','error'):
-        old['stage'] = 'error'
-        sql('UPDATE jobs SET data=? WHERE id=?', (json.dumps(old),key))
-    for stale in (root/key).glob('panel-*'):
-        stale.unlink(missing_ok=True)
-    for tmp in ('source','bottom','audio.mkv','captions.srt','edited.mp4'):
-        (root/key/tmp).unlink(missing_ok=True)
+
+def cleanup(path):
+    for panel in path.glob('panel-*'):
+        panel.unlink(missing_ok=True)
+    for tmp in ('source','bottom','audio.mkv','captions.srt','edited.mp4','resume.json','resume.tmp'):
+        (path/tmp).unlink(missing_ok=True)
+
+
+def recover():
+    for key, data in sql('SELECT id,data FROM jobs'):
+        old = json.loads(data)
+        path = root/key
+        if old['stage'] not in ('done','error') or (
+                old['stage']=='error' and old.get('progress') and not old.get('reason')):
+            old.update(stage='error',reason='interrupted')
+        if old['stage']=='error' and (path/'resume.json').is_file() and (path/'source').is_file():
+            old['resumable']=True
+        else:
+            old.pop('resumable',None)
+            cleanup(path)
+        if json.dumps(old)!=data:
+            sql('UPDATE jobs SET data=? WHERE id=?', (json.dumps(old),key))
+
+
+recover()
 
 
 class Options:
@@ -82,7 +98,7 @@ class Options:
         self.color,self.size,self.position,self.top=color,size,position,top
 
 
-def process(job, start, duration, count, captions, url=None, offset=0, span=180, style=None, russian=False, interval=10, options=None):
+def process(job, start, duration, count, captions, url=None, offset=0, span=180, style=None, russian=False, interval=10, options=None, state=None):
     opt=options or Options()
     path = root/job['id']
 
@@ -92,6 +108,9 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
     def save(stage, progress):
         if job['id'] in stopping and stage not in ('error','done'):
             raise Cancelled
+        if stage in ('done','error'):
+            if stage=='error' and job.get('reason') not in ('cancelled','silent','language','model','bounds') and (path/'resume.json').is_file():
+                job['resumable']=True
         job.update(stage=stage, progress=progress)
         sql('INSERT OR REPLACE INTO jobs VALUES (?,?)', (job['id'],json.dumps(job)))
 
@@ -123,49 +142,69 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
             job['reason'] = 'bounds'
             return save('error', 0)
         duration = min(duration, total-(start or 0))
-        words = []
-        if (captions or russian or opt.hook or opt.smart or opt.series) and audio:
-            save('speech', 12)
-            try:
-                job['model']=opt.quality
-                if opt.quality=='small':
-                    try:
-                        engine.model('small')
-                    except Exception:
-                        job['model']='tiny'
-                words = engine.speech(path,russian,total,lambda f:save('speech',12+int(28*f)),job['model'])
-            except Cancelled:
-                raise
-            except engine.LanguageError:
-                job['reason']='language'
-                return save('error',0)
-            except Exception:
-                job['warning'] = 'model'
-        if russian and not words:
-            job['reason']=job.get('warning','silent')
-            return save('error',0)
-        if captions and not words and not job.get('warning'):
-            job['warning'] = 'silent'
-        save('analysis', 40)
-        visuals=[]
-        if opt.vision and (opt.series or start is None):
-            try:
-                visuals,neural=engine.visual_scores(path,total,lambda f:save('analysis',40+int(4*f)))
-                job['vision']='MobileNet V2' if neural else 'motion'
-            except Cancelled:
-                raise
-            except Exception:
-                job['vision']='off'
-        if opt.series:
-            windows=studio.chapters(total,words,opt.smart,visuals)
-        elif start is None:
-            volume = engine.levels(path,total) if audio else []
-            if visuals:
-                volume=[(volume[i] if i<len(volume) else 0)+v for i,v in enumerate(visuals)]
-            starts = engine.highlights(volume, words, total, duration, count)
-            windows=[(t,studio.smart_end(t,t+duration,words) if opt.smart else t+duration) for t in starts]
+        def checkpoint(**changes):
+            state.update(changes)
+            tmp=path/'resume.tmp'
+            tmp.write_text(json.dumps(state),encoding='utf8')
+            tmp.replace(path/'resume.json')
+
+        def speech_checkpoint(offset, confirmed, words):
+            checkpoint(speech=[offset,confirmed,words])
+
+        if state is None:
+            state={}
+            if opt.series:
+                checkpoint(settings=dict(start=start,duration=duration,count=count,captions=captions,
+                           offset=offset,style=style,russian=russian,interval=interval),options=vars(opt))
+        if 'windows' in state:
+            windows,words=state['windows'],state['words']
         else:
-            windows=[(start,start+duration)]
+            words = []
+            if (captions or russian or opt.hook or opt.smart or opt.series) and audio:
+                save('speech', 12)
+                try:
+                    job['model']=opt.quality
+                    if opt.quality=='small':
+                        try:
+                            engine.model('small')
+                        except Exception:
+                            job['model']='tiny'
+                    words = engine.speech(path,russian,total,lambda f:save('speech',12+int(28*f)),job['model'], state.get('speech'), speech_checkpoint if opt.series else None)
+                except Cancelled:
+                    raise
+                except engine.LanguageError:
+                    job['reason']='language'
+                    return save('error',0)
+                except Exception:
+                    job['warning'] = 'model'
+            if russian and not words:
+                job['reason']=job.get('warning','silent')
+                return save('error',0)
+            if captions and not words and not job.get('warning'):
+                job['warning'] = 'silent'
+            save('analysis', 40)
+            visuals=[]
+            if opt.vision and (opt.series or start is None):
+                try:
+                    visuals,neural=engine.visual_scores(path,total,lambda f:save('analysis',40+int(4*f)))
+                    job['vision']='MobileNet V2' if neural else 'motion'
+                except Cancelled:
+                    raise
+                except Exception:
+                    job['vision']='off'
+            if opt.series:
+                windows=studio.chapters(total,words,opt.smart,visuals)
+            elif start is None:
+                volume = engine.levels(path,total) if audio else []
+                if visuals:
+                    volume=[(volume[i] if i<len(volume) else 0)+v for i,v in enumerate(visuals)]
+                starts = engine.highlights(volume, words, total, duration, count)
+                windows=[(t,studio.smart_end(t,t+duration,words) if opt.smart else t+duration) for t in starts]
+            else:
+                windows=[(start,start+duration)]
+            if opt.series:
+                state.pop('speech',None)
+                checkpoint(windows=windows,words=words)
         job['parts']=len(windows)
         job['theme']=[opt.color,opt.size,opt.position]
         playlist=[]
@@ -177,6 +216,10 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
                 job['reason']='background'
                 return save('error',0)
         for i,(t,end) in enumerate(windows):
+            if i<len(job['clips']):
+                continue
+            for name in (f'clean-{i}.mp4',f'{i}.mp4'):
+                (path/name).unlink(missing_ok=True)
             if shutil.disk_usage(root).free<600*1024**2:
                 job['reason']='space'
                 return save('error',0)
@@ -190,6 +233,7 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
             studio.burn(path,i,active,*job['theme'])
             job['clips'].append(dict(start=round(offset+t,2),duration=round(length,2),sub=bool(active),
                                     end=round(offset+end,2),cues=active,post=studio.copy_for([w for w in words if t<=w[0]<end],i+1)))
+            save('render',50+int((i+1)*48/len(windows)))
         save('done', 100)
     except Cancelled:
         job['reason']='cancelled'
@@ -199,10 +243,29 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
         save('error', 0)
     finally:
         stopping.discard(job['id'])
-        for panel in path.glob('panel-*'):
-            panel.unlink(missing_ok=True)
-        for tmp in ('source','bottom','audio.mkv','captions.srt','edited.mp4'):
-            (path/tmp).unlink(missing_ok=True)
+        if job['stage'] in ('done','error') and not job.get('resumable'):
+            cleanup(path)
+
+
+@app.post('/resume/{key}')
+def resume(key:uuid.UUID,request:Request):
+    if request.headers.get('x-cutvion')!='1':
+        raise HTTPException(403)
+    job=read_job(key)
+    path=root/key.hex
+    if job['stage']!='error' or not job.get('resumable') or not (path/'source').is_file():
+        raise HTTPException(409)
+    previous=json.dumps(job)
+    state=json.loads((path/'resume.json').read_text(encoding='utf8'))
+    options=Options(**state['options'])
+    job.pop('resumable')
+    job.pop('reason',None)
+    job.update(stage='queue',progress=1)
+    if not sql('UPDATE jobs SET data=? WHERE id=? AND data=? RETURNING id',
+               (json.dumps(job),key.hex,previous)):
+        raise HTTPException(409)
+    pool.submit(process,job,**state['settings'],options=options,state=state)
+    return True
 
 
 @app.get('/')
@@ -217,7 +280,7 @@ def desk():
 
 @app.get('/health')
 def health():
-    return {'transfers':delivery.enabled(),'version':'1.4.0','freeMB':shutil.disk_usage(root).free//1024**2,
+    return {'transfers':delivery.enabled(),'version':'1.4.1','freeMB':shutil.disk_usage(root).free//1024**2,
             'media':all(shutil.which(x) is not None for x in ('ffmpeg','ffprobe'))}
 
 
@@ -404,8 +467,9 @@ def remove(key:uuid.UUID,request:Request):
     rows=sql('SELECT data FROM jobs WHERE id=?',(key.hex,))
     if not rows or json.loads(rows[0][0])['stage'] not in ('error','done'):
         raise HTTPException(409)
+    if not sql('DELETE FROM jobs WHERE id=? AND data=? RETURNING id',(key.hex,rows[0][0])):
+        raise HTTPException(409)
     sql('DELETE FROM drafts WHERE job=?',(key.hex,))
-    sql('DELETE FROM jobs WHERE id=?',(key.hex,))
     sql('DELETE FROM sends WHERE job=?',(key.hex,))
     shutil.rmtree(root/key.hex, ignore_errors=True)
     return True

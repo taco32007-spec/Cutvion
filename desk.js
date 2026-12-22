@@ -97,6 +97,21 @@ function updatePlan(){
  }
 }
 function jobTools(article,j,finished){
+ if(j.parts)article.append(element('p',t('Готово ','Completed ')+j.clips.length+t(' из ',' of ')+j.parts))
+ if(j.resumable){
+  const resume=action(j.parts&&j.clips.length<j.parts?t('Продолжить с клипа №','Resume at clip ')+(j.clips.length+1):t('Продолжить обработку','Resume processing'),async()=>{
+   resume.disabled=true
+   try{
+    const r=await fetch('/resume/'+j.id,{method:'POST',headers})
+    if(!r.ok)throw Error()
+    article.dataset.finished='false'
+    last='';await refresh()
+   }catch{resume.disabled=false;resume.textContent=t('Повторить попытку','Retry')}
+  })
+  article.append(resume)
+ }else if(j.reason==='interrupted'){
+  article.append(element('p',t('Исходник не сохранился. Для новой серии добавь видео заново.','Source unavailable. Add the video again to start a new series.')))
+ }
  if(!finished){
   if(j.current)article.append(element('small',t('Клип ','Clip ')+j.current+' / '+j.parts+' '))
   const cancel=action(t('Остановить','Stop'),async()=>{

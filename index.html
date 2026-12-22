@@ -56,7 +56,7 @@ dialog::backdrop{background:#070611db}
 .series{margin:14px 0}.series button,.series select{width:100%;margin:6px 0}.series>button,.series div button:first-of-type{background:#7951de;color:white;font-weight:700;padding:14px}.series small{display:block;overflow-wrap:anywhere}.series [hidden]{display:none}
 @media(max-width:500px){main{padding:14px}form,article{padding:14px}form{gap:4px}.clips{grid-template-columns:1fr}#source{max-width:65%}input,textarea,select{font-size:16px}h1{font-size:32px}}
 </style>
-<main><header><b><i>◢◤</i> Cutvion <small>1.4.0</small></b><button class="tiny" id="lang">EN</button></header>
+<main><header><b><i>◢◤</i> Cutvion <small>1.4.1</small></b><button class="tiny" id="lang">EN</button></header>
 <h1 data-en="Stream to clips">Из стрима в клипы</h1>
 <div class="row"><small id="server"></small><button class="tiny" id="jump" data-en="My clips ↓">Мои клипы ↓</button></div>
 <details class="box" id="tt"><summary>TikTok · <span id="ttBadge" data-en="Connect account">Подключить аккаунт</span></summary>
@@ -367,6 +367,7 @@ $('editor').onsubmit=async e=>{
  finally{busy=false;btn.disabled=false}
 }
 const errors={
+ interrupted:t('Обработка прервалась при перезапуске сервера','Server restarted during processing'),
  driveAccess:t('Google Диск не отдал файл. Проверь скачивание без входа, лимит Google и доступ по ссылке. Можно выбрать файл с телефона.','Check Drive permissions, quota and public download or choose a file.'),
  driveSize:t('Недостаточно места на сервере для файла с Диска.','Not enough server space for Drive file.'),
  driveTimeout:t('Диск не успел передать видео. Попробуй снова.','Drive timed out. Please retry.'),
@@ -390,9 +391,9 @@ async function refresh(){
  if(!jobs.length)h.textContent=t('Здесь появятся готовые клипы.','Your clips will appear here.')
  jobs.forEach((j,index)=>{
  const prior=old.get(j.id)
- if(prior?.dataset.finished==='true')return
+ if(prior?.dataset.finished==='true'&&prior.dataset.state===j.stage+!!j.resumable)return
  const article=document.createElement('article'),finished=['done','error'].includes(j.stage)
- article.dataset.key=j.id;article.dataset.finished=String(finished)
+ article.dataset.state=j.stage+!!j.resumable;article.dataset.key=j.id;article.dataset.finished=String(finished)
  article.innerHTML='<div class="row"><b>'+(j.provider?j.provider+' · ':'')+(errors[j.provider==='YouTube'&&j.reason==='unavailable'?'ytFailed':j.reason]||status[j.reason==='unavailable'?'unavailable':j.stage])+'</b>'+(finished?'<button class="tiny">'+t('Удалить','Delete')+'</button>':'<small>'+j.progress+'%</small>')+'</div>'
  if(!finished)article.innerHTML+='<progress max="100" value="'+j.progress+'"></progress>'
  if(j.warning)article.innerHTML+='<p>'+ (j.warning==='model'?t('Whisper недоступен. Без субтитров.','Whisper unavailable. No captions.'):t('Речь не найдена.','No speech detected.'))+'</p>'

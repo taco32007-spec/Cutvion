@@ -64,11 +64,10 @@ class LanguageError(Exception):
     pass
 
 
-def speech(folder, russian=False, total=MAX_SECONDS, progress=None, quality="small"):
+def speech(folder, russian=False, total=MAX_SECONDS, progress=None, quality="small", resume=None, checkpoint=None):
     # Bound Whisper memory independently of the length of the recording.
-    result=[]
-    confirmed=False
-    for offset in range(0,math.ceil(min(total,MAX_SECONDS)),SPEECH_WINDOW):
+    start,confirmed,result=resume or (0,False,[])
+    for offset in range(start,math.ceil(min(total,MAX_SECONDS)),SPEECH_WINDOW):
         if progress:
             progress(offset/total)
         span=min(SPEECH_WINDOW,total-offset)
@@ -86,6 +85,8 @@ def speech(folder, russian=False, total=MAX_SECONDS, progress=None, quality="sma
             elif groups or len(raw)<span*16000*4:
                 raise LanguageError
         result.extend((offset+a,offset+min(b,span),s) for a,b,s in groups if a<span)
+        if checkpoint:
+            checkpoint(offset+SPEECH_WINDOW,confirmed,result)
     return result
 
 
