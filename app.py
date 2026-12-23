@@ -8,7 +8,7 @@ import shutil
 import sqlite3
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, asynccontextmanager
 from pathlib import Path
 
 from fastapi import Form, UploadFile, Body, FastAPI, Request, HTTPException
@@ -27,7 +27,13 @@ import uploads
 from fastapi.responses import JSONResponse
 import ttlogin
 
-app = FastAPI(docs_url=None, redoc_url=None)
+@asynccontextmanager
+async def lifespan(app):
+    restart_series()
+    yield
+
+
+app = FastAPI(docs_url=None, redoc_url=None, lifespan=lifespan)
 app.include_router(ttlogin.router)
 pool = ThreadPoolExecutor(max_workers=1)
 root = Path(os.environ.get('CUTVION_HOME',Path.home()/'.cutvion'))
@@ -64,7 +70,7 @@ sql('CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, data TEXT)')
 def cleanup(path):
     for panel in path.glob('panel-*'):
         panel.unlink(missing_ok=True)
-    for tmp in ('source','bottom','audio.mkv','captions.srt','edited.mp4','resume.json','resume.tmp'):
+    for tmp in ('source','bottom','audio.mkv','captions.srt','edited.mp4','resume.json','resume.tmp','cancel.request'):
         (path/tmp).unlink(missing_ok=True)
 
 
@@ -72,10 +78,12 @@ def recover():
     for key, data in sql('SELECT id,data FROM jobs'):
         old = json.loads(data)
         path = root/key
+        if (path/'cancel.request').exists() and old['stage'] not in ('done','error'):
+            old.update(stage='error',reason='cancelled',progress=0)
         if old['stage'] not in ('done','error') or (
                 old['stage']=='error' and old.get('progress') and not old.get('reason')):
             old.update(stage='error',reason='interrupted')
-        if old['stage']=='error' and (path/'resume.json').is_file() and (path/'source').is_file():
+        if old['stage']=='error' and old.get('reason')!='cancelled' and (path/'resume.json').is_file() and (path/'source').is_file():
             old['resumable']=True
         else:
             old.pop('resumable',None)
@@ -251,6 +259,20 @@ def process(job, start, duration, count, captions, url=None, offset=0, span=180,
 def resume(key:uuid.UUID,request:Request):
     if request.headers.get('x-cutvion')!='1':
         raise HTTPException(403)
+    return queue_resume(key)
+
+
+def restart_series():
+    for key, data in sql('SELECT id,data FROM jobs ORDER BY rowid'):
+        job=json.loads(data)
+        if job.get('reason')=='interrupted' and job.get('resumable'):
+            try:
+                queue_resume(uuid.UUID(key))
+            except Exception as exc:
+                print('Resume failed:', type(exc).__name__, flush=True)
+
+
+def queue_resume(key):
     job=read_job(key)
     path=root/key.hex
     if job['stage']!='error' or not job.get('resumable') or not (path/'source').is_file():
@@ -258,13 +280,14 @@ def resume(key:uuid.UUID,request:Request):
     previous=json.dumps(job)
     state=json.loads((path/'resume.json').read_text(encoding='utf8'))
     options=Options(**state['options'])
+    settings=state['settings']
     job.pop('resumable')
     job.pop('reason',None)
     job.update(stage='queue',progress=1)
     if not sql('UPDATE jobs SET data=? WHERE id=? AND data=? RETURNING id',
                (json.dumps(job),key.hex,previous)):
         raise HTTPException(409)
-    pool.submit(process,job,**state['settings'],options=options,state=state)
+    pool.submit(process,job,**settings,options=options,state=state)
     return True
 
 
@@ -280,7 +303,7 @@ def desk():
 
 @app.get('/health')
 def health():
-    return {'transfers':delivery.enabled(),'version':'1.4.1','freeMB':shutil.disk_usage(root).free//1024**2,
+    return {'transfers':delivery.enabled(),'version':'1.4.2','freeMB':shutil.disk_usage(root).free//1024**2,
             'media':all(shutil.which(x) is not None for x in ('ffmpeg','ffprobe'))}
 
 
@@ -529,6 +552,7 @@ def cancel(key:uuid.UUID,request:Request):
         raise HTTPException(403)
     if read_job(key)['stage'] in ('done','error'):
         raise HTTPException(409)
+    (root/key.hex/'cancel.request').touch()
     stopping.add(key.hex)
     return True
 

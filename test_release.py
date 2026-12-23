@@ -132,3 +132,23 @@ class Desk(unittest.TestCase):
             self.assertEqual(calls.count('clean-1.mp4'),2)
             self.assertFalse((self.path/'source').exists())
             self.assertFalse((self.path/'resume.json').exists())
+
+    def test_auto_restart_only_interrupted(self):
+        app=self.app
+        (self.path/'source').write_bytes(b'original')
+        (self.path/'resume.json').write_text(json.dumps(dict(options={'series':True},
+            settings=dict(start=None,duration=30,count=1,captions=False))))
+        def restart(stage,reason):
+            self.job.update(stage=stage,reason=reason)
+            app.sql('UPDATE jobs SET data=? WHERE id=?',(json.dumps(self.job),self.key))
+            app.recover()
+            with patch.object(app.pool,'submit') as submit:
+                with TestClient(app.app):
+                    app.restart_series()
+                return submit.call_count
+        self.assertEqual(restart('error','space'),0)
+        self.assertEqual(restart('render',None),1)
+        self.assertEqual(app.read_job(uuid.UUID(self.key))['stage'],'queue')
+        (self.path/'cancel.request').touch()
+        self.assertEqual(restart('speech',None),0)
+        self.assertEqual(app.read_job(uuid.UUID(self.key))['reason'],'cancelled')

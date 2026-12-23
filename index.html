@@ -56,7 +56,7 @@ dialog::backdrop{background:#070611db}
 .series{margin:14px 0}.series button,.series select{width:100%;margin:6px 0}.series>button,.series div button:first-of-type{background:#7951de;color:white;font-weight:700;padding:14px}.series small{display:block;overflow-wrap:anywhere}.series [hidden]{display:none}
 @media(max-width:500px){main{padding:14px}form,article{padding:14px}form{gap:4px}.clips{grid-template-columns:1fr}#source{max-width:65%}input,textarea,select{font-size:16px}h1{font-size:32px}}
 </style>
-<main><header><b><i>◢◤</i> Cutvion <small>1.4.1</small></b><button class="tiny" id="lang">EN</button></header>
+<main><header><b><i>◢◤</i> Cutvion <small>1.4.2</small></b><button class="tiny" id="lang">EN</button></header>
 <h1 data-en="Stream to clips">Из стрима в клипы</h1>
 <div class="row"><small id="server"></small><button class="tiny" id="jump" data-en="My clips ↓">Мои клипы ↓</button></div>
 <details class="box" id="tt"><summary>TikTok · <span id="ttBadge" data-en="Connect account">Подключить аккаунт</span></summary>
@@ -137,7 +137,7 @@ dialog::backdrop{background:#070611db}
 <input id="preset" placeholder="Название шаблона" maxlength="40"><button type="button" class="tiny" id="storeStyle" data-en="Save">Сохранить</button>
 <div id="templates"></div></details>
 <p><button class="primary" data-en="Create clips  ↗">Создать клипы  ↗</button></p><small>9:16 · 720 × 1280 · MP4</small></div></form>
-<progress id="progress" hidden max="1" value="0" style="width:100%;accent-color:#9560fa" aria-label="Загрузка"></progress><p id="msg" role="status"></p><h2 data-en="My clips">Мои клипы</h2>
+<progress id="progress" hidden max="1" value="0" style="width:100%;accent-color:#9560fa" aria-label="Загрузка"></progress><p id="msg" role="status"></p><div hidden id="offline" role="status"><p data-en="Connection lost. If Codespaces is asleep, open it and return here. Saved series resume on startup.">Связь потеряна. Если сервер уснул, открой Codespaces и вернись сюда. Сохранённая серия продолжится после запуска.</p><a id="wake" target="_blank" rel="noopener noreferrer" data-en="Open Codespaces">Открыть Codespaces ↗</a></div><h2 data-en="My clips">Мои клипы</h2>
 <details class="box" id="planner"><summary data-en="Publishing plan">План публикаций</summary>
 <p data-en="Personal reminders only. Posting is manual.">Здесь хранятся твои планы. Публиковать нужно вручную.</p>
 <div id="plan"></div></details><section id="history"></section></main>
@@ -378,7 +378,8 @@ const errors={
  background:t('Не удалось открыть нижнее видео. Выбери другой файл.','Cannot read the bottom video. Choose another file.')}
 const status={background:t('Готовлю фон','Preparing background'),importing:t('Загружаю фрагмент…','Importing section…'),unavailable:t('Не удалось получить видео. Проверь доступ без входа и время начала или загрузи файл.','Check public access and start time or upload a file.'),queue:t('В очереди','Queued'),probe:t('Проверка','Checking'),speech:t('Распознавание речи','Transcribing'),analysis:t('Поиск моментов','Finding highlights'),render:t('Монтаж','Rendering'),done:t('Готово','Ready'),error:t('Проверь формат, время начала и длину видео (до 3 часов)','Check format, start time and length (3 hours max)')}
 async function refresh(){
- const r=await fetch('/jobs',{cache:'no-store'});if(!r.ok)throw Error()
+ const ctl=new AbortController(), timeout=setTimeout(()=>ctl.abort(),20000)
+ const r=await fetch('/jobs',{cache:'no-store',signal:ctl.signal}).finally(()=>clearTimeout(timeout));if(!r.ok)throw Error()
  const jobs=await r.json(), key=JSON.stringify(jobs)
  if(!loadedNotes)await loadNotes()
  if(key===last)return
@@ -430,7 +431,27 @@ async function refresh(){
  else h.insertBefore(article,h.children[index]||null)
  })
 }
-async function poll(){try{await refresh()}catch{last='';msg(t('Проверяю соединение…','Reconnecting…'))}setTimeout(poll,2500)}
+const host=location.hostname.match(/^([a-z0-9-]+)-8501[.]app[.]github[.]dev$/)
+$('wake').href=host?'https://'+host[1]+'.github.dev/':'https://github.com/codespaces'
+let failures=0, polling=false, timer
+async function poll(){
+ if(polling)return
+ clearTimeout(timer)
+ polling=true
+ try{
+  await refresh()
+  failures=0
+  $('offline').hidden=true
+ }catch{
+  last=''
+  if(++failures>=2)$('offline').hidden=false
+ }finally{
+  polling=false
+  timer=setTimeout(poll,failures>2?10000:2500)
+ }
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()})
+window.addEventListener('online',poll)
 const keys=['quality','vision','layout','style','ratio','accent','size','position','interval','cc','russian','hook','smart','trim','mode','duration','count']
 let templates=JSON.parse(localStorage.getItem('cutvion.styles')||'[]')
 function showStyles(){
